@@ -1,0 +1,189 @@
+---
+title: Deep workflow
+description: How a deep run works, with the agent strategy (default) or the phased pipeline.
+---
+
+A deep run takes a coding task from start to finish. `DeepStrategy` picks how:
+
+| Strategy | Value | How it works |
+|----------|-------|--------------|
+| Agent loop (default) | `"agent"`, or empty | One agent explores, plans, edits, verifies and reports in a single loop. |
+| Phased pipeline | `"phased"` | A fixed pipeline with one agent per phase. Each phase hands a compact state packet to the next. |
+
+Any value other than `phased` (case-insensitive) runs the agent loop.
+
+## The agent strategy
+
+One agent works the way current coding agents do. It:
+
+1. Reads the repository instructions that apply (`.ia/`, `AGENTS.md`, `CLAUDE.md`, `llm.md`, `README.md`, `CONTRIBUTING.md`) and the code it will touch, finding code with `Code_Grep` and `Code_Glob`.
+2. Writes a short plan with `Plan_Update` for a task with several steps, and keeps it current.
+3. Edits with `Code_EditFile` (exact text replacement), or `Code_WriteFile` for new files.
+4. Runs the most relevant checks through the shell, narrowest first.
+5. Reports what changed, the files, the checks and their result.
+
+Every model call does useful work: no phase starts over from a summary of the previous one. The plan tool is only given to this agent.
+
+**Tool budget.** The loop agent gets three times the per-agent limit: 24 tool calls with the SDK default `MaxIterations: 8`, or 96 with the `agent` package default of 32.
+
+### Follow the run
+
+The `agent` package reports the run as it happens. `progress` receives step names: `agent`, then `brain-update` when the [brain](/brain) is on. `activity` receives each tool call and every plan change.
+
+```go main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+		ModelID:   "openai:gpt-4o",
+		Workspace: ".",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	progress := func(step string) {
+		fmt.Println("step:", step) // "agent", then "brain-update" when the brain is on
+	}
+	activity := func(a agent.AgentActivity) {
+		switch a.Type {
+		case "plan":
+			fmt.Print(a.Result) // the checklist: [x] done, [>] doing, [ ] todo
+		case "tool_start", "tool_done":
+			fmt.Println(a.Summary) // "Reading go.mod", "Edited main.go", ...
+		}
+	}
+
+	answer, err := coder.DeepWorkWithActivity(context.Background(),
+		"Rename the Config.Timeout field to RequestTimeout", progress, activity)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(answer)
+}
+```
+
+`AgentActivity` carries:
+
+| Field | Content |
+|-------|---------|
+| `Type` | `tool_start`, `tool_done`, `plan`, or `warning` (a failed brain update) |
+| `ToolName` | For example `Code_EditFile` or `Plan_Update` |
+| `Summary` | A short line such as `Reading go.mod` or `Running go test ./...` |
+| `Path` | The file the tool works on, made absolute against the workspace |
+| `Command` | The shell command, with its arguments |
+| `Args` | The call arguments; a `content` argument is cut to 160 characters |
+| `Result` | Up to 500 characters of the result; the checklist for `plan` |
+| `Error` | The error of a `warning` |
+
+`DeepWork(ctx, task)` and `DeepWorkWithProgress(ctx, task, progress)` are shorter forms of the same call. An empty task returns an error.
+
+## The phased strategy
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	out, err := deepagent.RunDeepAgent("Add a /healthz endpoint with a test", deepagent.DeepAgentConfig{
+		Model:         "openai:gpt-4o",
+		Workspace:     ".",
+		EnableShell:   true,
+		DeepStrategy:  "phased", // "agent" is the default
+		MaxIterations: 16,       // tool calls per phase agent
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+The pipeline is an Agno Go workflow named `Deep Flow`:
+
+| Phase | Role | Edits files? |
+|-------|------|--------------|
+| `brain-recall` | Recalls prior knowledge for the task, without a model call (only with the brain on) | no |
+| `intake` | Frames the task, the workspace and the deep mode contract, without a model call | no |
+| `explore` | Codebase Explorer: maps the repository and finds the relevant code | no |
+| `plan` | Implementation Planner: turns the findings into a small, executable plan | no |
+| `implement` | Code Implementer: applies the plan with scoped edits | yes |
+| `verify` | Code Verifier: runs the most relevant checks and assesses risk | rarely |
+| `final-report` | Change Reporter: writes the answer for the user | no |
+| `brain-update` | Brain Curator: saves durable learnings (only with the brain on) | no |
+
+Each phase receives the original task, the workspace knowledge, its objective, a required output format and the outputs of the previous phases. When those outputs grow too large they are [compacted](/context). With `DeepWorkWithProgress`, `progress` receives each phase name as it starts.
+
+## When to use which
+
+- Use **`agent`** for most tasks. The model keeps its own context through the run, and the plan costs no extra call.
+- Use **`phased`** when you want fixed checkpoints and structured hand-offs between roles, for example with smaller models that do better with one narrow job per call.
+
+<Note>
+Cancelling the context passed to `DeepWork` stops the run with either strategy, including the model call in progress. The run returns the context's error (`context.Canceled`, or the cause given to `context.WithCancelCause`). `Chat` and `ChatWithActivity` stop the same way.
+</Note>
+
+## Customize the prompts
+
+Both strategies use generic software-engineering instructions by default. The `agent` package lets you replace them per role with `Prompts`. Each builder receives the workspace path and the workspace knowledge:
+
+```go main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+		ModelID: "openai:gpt-4o",
+		Name:    "Acme Coder",
+		Prompts: agent.Prompts{
+			// Keep the built-in way of working, put your identity in front of it.
+			Deep: func(workspace, knowledge string) string {
+				return "You are Acme Coder, the coding agent of the Acme platform team. " +
+					agent.DeepAgentGuidance(workspace, knowledge)
+			},
+			Chat: func(workspace, knowledge string) string {
+				return "You answer questions about the repository at " + workspace +
+					". Be brief.\n\n" + knowledge
+			},
+			// Explorer, Planner, Implementer, Verifier and Reporter use the defaults.
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	out, err := coder.DeepWork(context.Background(), "Add a CHANGELOG entry for the last release")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+| `Prompts` field | Used by |
+|-----------------|---------|
+| `Deep` | The single agent of the `agent` strategy |
+| `Chat` | The [chat agent](/chat-and-sessions) |
+| `Explorer`, `Planner`, `Implementer`, `Verifier`, `Reporter` | The phase agents of the `phased` strategy |
+
+`DeepAgentGuidance(workspace, knowledge)` returns how the deep agent works, without who it is, so you can put your own identity in front of it. A nil builder keeps the default. The Brain Curator's instructions are fixed.

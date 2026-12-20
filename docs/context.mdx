@@ -1,0 +1,80 @@
+---
+title: Context compaction and output limits
+sidebarTitle: Context and output limits
+description: How the phased pipeline keeps hand-offs small, and how max_tokens is picked per model.
+---
+
+## Phase compaction
+
+In the [phased strategy](/deep-workflow#the-phased-strategy), each phase receives the outputs of the phases before it. When that text grows past a limit, it is compacted before it goes into the prompt:
+
+| Setting | Limit |
+|---------|-------|
+| Default | 18,000 characters |
+| `CompressToolResults: true` (SDK) / `CompressResults: true` (`agent` package) | 12,000 characters |
+
+The compacted text keeps:
+
+1. A header with the original size.
+2. **Important lines**: up to 80 unique lines, each cut at 260 characters, that mention errors, failures, warnings or risk; tests, builds and verification; changes such as created, updated or fixed; decisions, assumptions, architecture and config; deliverables and summaries; or file paths with a known extension (`.go`, `.md`, `.json`, `.yaml`, `.py`, `.ts` and others).
+3. **The recent tail**: the last 7,000 characters.
+
+The result is cut again to the limit if it is still longer. This needs no model call.
+
+The agent strategy has no hand-offs, so this compaction does not apply to it.
+
+## Compressed tool results
+
+`CompressToolResults` does two things:
+
+- It lowers the compaction limit above to 12,000 characters.
+- It tells the phase agents to summarize long tool outputs and keep only the paths, commands, errors and results they can act on.
+
+```go
+deepagent.DeepAgentConfig{
+	Model:               "openai:gpt-4o",
+	DeepStrategy:        "phased",
+	CompressToolResults: true,
+}
+```
+
+A built-in `context-compaction` skill is also embedded. It is not on by default; add it by name with `Skills` (see [Skills](/skills)).
+
+## Output tokens
+
+The `max_tokens` sent with each request follows the model, matched by family, so dated and prefixed ids such as `anthropic/claude-sonnet-4-5` resolve too:
+
+| Model family | max_tokens |
+|--------------|-----------|
+| Claude 5 family; Claude Opus 4.6 to 4.8, Sonnet 4.6 | 128,000 |
+| Claude Haiku/Sonnet/Opus 4.5, Claude 3.7 Sonnet, Claude Sonnet 4 | 64,000 |
+| Claude Opus 4 | 32,000 |
+| Claude 3.5 | 8,192 |
+| Claude 3 | 4,096 |
+| GPT-5 | 128,000 |
+| o1, o3, o4 | 100,000 |
+| GPT-4.1 | 32,768 |
+| GPT-4o | 16,384 |
+| GPT-4 Turbo, GPT-4, GPT-3.5 | 4,096 |
+| Gemini 3, Gemini 2.5 | 65,536 |
+| Gemini 2.0, Gemini 1.5 | 8,192 |
+| DeepSeek Reasoner / R1 | 64,000 |
+| DeepSeek Chat / V3 | 8,192 |
+| Any other model | 8,192 |
+
+**Claude without streaming.** Requests through the Anthropic SDK (`anthropic`, `repoai`, and `aws`/`bedrock` with a Claude model) are capped at **16,000**, because they are sent without streaming and the Anthropic SDK refuses longer non-streaming calls.
+
+**Override.** `MaxOutputTokens` sets the value for every request and skips the table and the cap:
+
+```go
+deepagent.DeepAgentConfig{
+	Model:           "openai:gpt-4.1",
+	MaxOutputTokens: 16000,
+}
+```
+
+A fixed small cap can cut a large file off in the middle, which is why the default follows the model.
+
+## Local context window
+
+For Ollama, the context window is a separate setting, `ContextTokens` (default 8,192). See [Local models with Ollama](/models#local-models-with-ollama).

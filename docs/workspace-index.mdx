@@ -1,0 +1,77 @@
+---
+title: Workspace index and knowledge
+sidebarTitle: Workspace index
+description: What the agents know about the repository before their first tool call.
+---
+
+When an agent is built, deep-agent-go reads the workspace once and writes a **workspace knowledge** text. Every agent gets it in its instructions, so the model starts with a map of the repository instead of listing directories.
+
+The knowledge has four parts, in this order.
+
+## 1. Go architecture reference
+
+A short, fixed note: in Go repositories, prefer the shape of the `devalexandre/golang-ddd-template` layout (`cmd/main.go`, `internal/domain/<context>/`, `internal/infra/`, `internal/helpers/`, tests beside the code) unless the local docs or code say otherwise. It is always included.
+
+## 2. Workspace index
+
+A walk over the workspace that classifies every regular file:
+
+| Kind | Rule | Kept |
+|------|------|------|
+| `doc` | `.md` files | up to 40 |
+| `test` | `*_test.go`, `*.test.*`, `*.spec.*` | up to 60 |
+| `entrypoint` | `main.go`, anything under `cmd/`, `main.py`, `index.js`, `index.ts` | up to 40 |
+| relevant | docs, tests, entrypoints and build files (`go.mod`, `go.work`, `package.json`, `pyproject.toml`, `Cargo.toml`, `mix.exs`, `Makefile`, `Dockerfile`) | up to 80 |
+
+It also counts files per language (Go, Python, JavaScript, TypeScript, Rust, Elixir, Markdown, JSON, YAML, TOML, shell), picks the primary language, ignoring Markdown, JSON, YAML and TOML, and notes build files, git and a `.ia/` directory.
+
+It skips `.deep-agent`, `.git`, `.ginga`, `.hg`, `.idea`, `.svn`, `.venv`, `.vscode`, `bin`, `build`, `coverage`, `dist`, `node_modules`, `target` and `vendor`. Files are classified in parallel, one worker per CPU.
+
+The prompt shows the counts and up to 20 docs, 20 entrypoints, 20 tests and 30 relevant files:
+
+```text
+WORKSPACE INDEX
+- files: 42
+- directories: 9
+- primary language: go
+- languages: go=31, markdown=4, shell=1, yaml=2
+- build/config files: go.mod
+
+IMPORTANT DOCS
+- README.md (markdown)
+...
+```
+
+**Cache.** The index is saved as JSON under `~/.ginga-index/`, one file per workspace. A fingerprint of every path, size and modification time decides whether the cached index is still valid, so an unchanged workspace is not classified again.
+
+## 3. Local signals
+
+Read-only commands run in parallel in the workspace, with a 4-second timeout each:
+
+- `rg --files --hidden --glob !.git`: the file count and the first 24 files.
+- `git status --short --untracked-files=normal`, when the workspace is a git repository.
+- `go list ./...`, for a Go workspace.
+
+Each output is cut to 24 lines. A command that is missing or fails shows as `[unavailable]`. The result is cached in memory for the life of the process, keyed by the index fingerprint.
+
+## 4. Markdown context
+
+The content of the repository's markdown files: `.ia/` files first, then the rest, sorted by path. Each file is cut at 6,000 bytes and the whole section at 24,000 bytes. `.deep-agent`, `.git`, `.venv`, `build`, `coverage`, `dist`, `node_modules` and `vendor` are skipped.
+
+Put the instructions you want every run to follow in `.ia/` markdown files: they come first. The deep agent is also told to read `AGENTS.md`, `CLAUDE.md`, `llm.md`, `README.md` and `CONTRIBUTING.md` when they apply.
+
+## When it is built
+
+The knowledge is built once, in `NewDeepAgent` / `NewDeepAgentWithConfig`. A long-lived agent keeps that snapshot; the tools always read the live files. Build a new agent to refresh it. With the [brain](/brain) on, the brain index is added after these four parts.
+
+`Status()` shows the cost:
+
+```go
+s := coder.Status()
+fmt.Println(s.IndexFiles, s.IndexFromCache, s.IndexDuration, s.KnowledgeBuildDuration)
+fmt.Println(s.LocalSignalsCacheHits, s.LocalSignalsCacheMisses)
+```
+
+<Note>
+The index lives in an internal package (`internal/workspaceindex`), so it cannot be imported on its own. Use it through the agent.
+</Note>

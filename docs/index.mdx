@@ -1,0 +1,438 @@
+---
+title: Welcome to deep-agent-go
+description: A deep-agent engine and Go SDK for coding agents that take a task from start to finish.
+mode: custom
+---
+
+export const highlightGo = (code) => {
+  const keywords = new Set(["break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct", "switch", "type", "var", "nil", "true", "false", "string", "int", "bool", "error", "any", "byte", "float64"]);
+  const pattern = /(\/\/[^\n]*)|("(?:[^"\\\n]|\\.)*")|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b/g;
+  const parts = [];
+  let last = 0;
+  let match;
+  while ((match = pattern.exec(code)) !== null) {
+    if (match.index > last) parts.push(code.slice(last, match.index));
+    const token = match[0];
+    const next = code[pattern.lastIndex];
+    let cls = null;
+    if (match[1]) cls = "cmt";
+    else if (match[2]) cls = "str";
+    else if (match[3]) cls = "num";
+    else if (keywords.has(token)) cls = "kw";
+    else if (next === ".") cls = "pkg";
+    else if (next === "(") cls = "fn";
+    else if (/^[A-Z]/.test(token)) cls = "typ";
+    parts.push(cls ? <span key={parts.length} className={cls}>{token}</span> : token);
+    last = pattern.lastIndex;
+  }
+  parts.push(code.slice(last));
+  return parts;
+};
+
+export const CodeTabs = ({ tabs, defaultTab }) => {
+  const [activeTab, setActiveTab] = React.useState(defaultTab || tabs[0]?.id);
+  const currentTab = tabs.find((tab) => tab.id === activeTab) || tabs[0];
+
+return (
+<div className="flex flex-col gap-6 w-full">
+<style dangerouslySetInnerHTML={{__html: `
+        .code-tab-btn {
+          padding: 0;
+          border: none;
+          background: transparent;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: 14px;
+          transition: color 0.2s ease;
+          color: #71717a;
+          font-weight: 400;
+        }
+        .code-tab-btn.active {
+          color: #18181b;
+          font-weight: 600;
+        }
+        .dark .code-tab-btn.active {
+          color: #f4f4f5;
+        }
+        .code-tab-bracket {
+          margin-right: 4px;
+          visibility: hidden;
+        }
+        .code-tab-bracket-right {
+          margin-left: 4px;
+          visibility: hidden;
+        }
+        .code-tab-btn.active .code-tab-bracket,
+        .code-tab-btn.active .code-tab-bracket-right {
+          visibility: visible;
+        }
+        .code-box .kw { color: #00ADD8; font-weight: 600; }
+        .code-box .str { color: #c3e88d; }
+        .code-box .num { color: #f78c6c; }
+        .code-box .cmt { color: #71717a; font-style: italic; }
+        .code-box .pkg { color: #82aaff; }
+        .code-box .fn { color: #ffcb6b; }
+        .code-box .typ { color: #c792ea; }
+      `}} />
+<div className="grid grid-cols-2 gap-4 md:flex md:gap-8 justify-center">
+{tabs.map((tab) => {
+const isActive = activeTab === tab.id;
+return (
+<button
+key={tab.id}
+onClick={() => setActiveTab(tab.id)}
+className={isActive ? 'code-tab-btn active' : 'code-tab-btn'} >
+<span className="code-tab-bracket">[</span>
+{tab.label}
+<span className="code-tab-bracket-right">]</span>
+</button>
+);
+})}
+</div>
+
+      <style dangerouslySetInnerHTML={{__html: `
+        .code-box {
+          position: relative;
+          border-radius: 16px;
+          border: 1px solid #27272a;
+          background: #09090b;
+          padding: 20px;
+          overflow: auto;
+        }
+        .code-box pre {
+          margin: 0;
+          padding: 0;
+          overflow: auto;
+          font-size: 13px;
+          line-height: 1.8;
+          font-family: "JetBrains Mono", "Fira Code", Monaco, Consolas, monospace;
+        }
+        .code-box code {
+          color: #e5e7eb;
+          white-space: pre;
+        }
+        .code-lang {
+          display: block;
+          font-size: 10px;
+          text-transform: uppercase;
+          letter-spacing: 0.15em;
+          color: #00ADD8;
+          margin-bottom: 16px;
+          font-weight: 600;
+        }
+      `}} />
+      <div className="code-box">
+        <pre>
+          <code>
+            {currentTab?.language && (
+              <span className="code-lang">{currentTab.language}</span>
+            )}
+            {highlightGo(currentTab?.code || "")}
+          </code>
+        </pre>
+      </div>
+    </div>
+
+);
+};
+
+export const highlightStyle = {
+  backgroundColor: "rgba(0, 173, 216, 0.2)",
+  display: "block",
+};
+
+export const codeTabs = [
+  {
+    id: "sdk",
+    label: "SDK",
+    language: "go",
+    code: `package main
+
+import (
+    "fmt"
+    "log"
+
+    deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+    out, err := deepagent.RunDeepAgent("Review the auth package and suggest improvements", deepagent.DeepAgentConfig{
+        Model:       "openai:gpt-4o",
+        Workspace:   ".",
+        EnableShell: true,
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(out)
+}`,
+  },
+  {
+    id: "activity",
+    label: "Activity",
+    language: "go",
+    code: `package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+
+    "github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+    coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+        ModelID:   "openai:gpt-4o",
+        Workspace: ".",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    activity := func(a agent.AgentActivity) {
+        switch a.Type {
+        case "plan":
+            fmt.Print(a.Result) // the checklist: [x] done, [>] doing, [ ] todo
+        case "tool_start", "tool_done":
+            fmt.Println(a.Summary)
+        }
+    }
+
+    answer, err := coder.DeepWorkWithActivity(context.Background(),
+        "Rename the Config.Timeout field to RequestTimeout", nil, activity)
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(answer)
+}`,
+  },
+  {
+    id: "chat",
+    label: "Chat",
+    language: "go",
+    code: `package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+
+    "github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+    ctx := context.Background()
+    coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+        ModelID:   "ollama:qwen3:8b",
+        Workspace: ".",
+        Name:      "Repo Helper",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    reply, _ := coder.Chat(ctx, "What does the auth middleware do?")
+    fmt.Println(reply)
+
+    // The previous turn is in the history, so a follow-up works.
+    reply, _ = coder.Chat(ctx, "And where is it registered?")
+    fmt.Println(reply)
+}`,
+  },
+  {
+    id: "brain",
+    label: "Brain",
+    language: "go",
+    code: `package main
+
+import (
+    "fmt"
+    "log"
+
+    deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+    // Recall what earlier runs learned, save what this one learns.
+    out, err := deepagent.RunDeepAgent("Add a health endpoint", deepagent.DeepAgentConfig{
+        Model:        "gemini:gemini-2.5-pro",
+        Workspace:    ".",
+        EnableShell:  true,
+        Brain:        true,
+        BrainProject: "my-service", // default: the workspace directory name
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(out)
+}`,
+  },
+];
+
+export const HomeCard = ({ href, title, children }) => (
+  <a
+    href={href}
+    className="group relative flex flex-col gap-2 rounded-xl border border-[#e5e7eb] dark:border-zinc-700 bg-[#f6f7f9] dark:bg-zinc-900 p-5 transition hover:border-[#e5e7eb] dark:hover:border-zinc-600"
+  >
+    <span className="pointer-events-none absolute -left-2 -top-2 h-4 w-4 border-l-2 border-t-2 border-[#00ADD8] opacity-0 transition-opacity group-hover:opacity-100" />
+    <span className="pointer-events-none absolute -right-2 -top-2 h-4 w-4 border-r-2 border-t-2 border-[#00ADD8] opacity-0 transition-opacity group-hover:opacity-100" />
+    <span className="pointer-events-none absolute -bottom-2 -left-2 h-4 w-4 border-b-2 border-l-2 border-[#00ADD8] opacity-0 transition-opacity group-hover:opacity-100" />
+    <span className="pointer-events-none absolute -bottom-2 -right-2 h-4 w-4 border-b-2 border-r-2 border-[#00ADD8] opacity-0 transition-opacity group-hover:opacity-100" />
+    <h3 className="text-base font-semibold text-start text-zinc-900 dark:text-zinc-100">{title}</h3>
+    <p className="text-xs leading-relaxed text-start text-zinc-500 dark:text-zinc-400">{children}</p>
+  </a>
+);
+
+export const FooterLink = ({ href, children }) => (
+  <li><a href={href} className="text-sm text-zinc-500 dark:text-zinc-400 transition hover:text-[#00ADD8]">{children}</a></li>
+);
+
+<div className="relative mx-[calc(50%-50vw)] bg-[#f6f7f9] dark:bg-[#111113] py-16 md:py-16 border-y border-[#e5e7eb] dark:border-zinc-800 overflow-hidden">
+  {/* Background Grid Pattern */}
+  <div
+    className="absolute inset-0 pointer-events-none opacity-30 dark:opacity-0"
+    style={{
+      backgroundImage:
+        'linear-gradient(#d1d5db 1px, transparent 1px), linear-gradient(90deg, #d1d5db 1px, transparent 1px)',
+      backgroundSize: '290px 290px',
+      backgroundPosition: 'center',
+    }}
+  />
+
+  <div className="relative mx-auto flex max-w-6xl flex-col px-5 sm:px-8 lg:px-10">
+
+    {/* HEADER NAVIGATION */}
+    <header className="flex flex-col gap-3 rounded-full border border-[#e5e7eb] dark:border-zinc-700 bg-white dark:bg-zinc-900 px-5 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-3">
+        <span className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">deep-agent-go</span>
+        <span className="rounded-full border border-[#e5e7eb] dark:border-zinc-700 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500 dark:text-zinc-400">
+          Docs
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <a
+          href="/introduction"
+          className="rounded-full border border-[#d1d5db] dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-sm font-semibold text-zinc-800 dark:text-zinc-100 transition hover:bg-zinc-50 dark:hover:bg-zinc-700"
+        >
+          Read the docs
+        </a>
+        <a
+          href="https://github.com/devalexandre/deep-agent-go"
+          className="rounded-full border border-[#00ADD8] bg-[#00ADD8] px-4 py-2 text-sm font-semibold text-white shadow-[0_10px_20px_rgba(0,173,216,0.25)] transition hover:bg-[#0091b5]"
+        >
+          View on GitHub
+        </a>
+      </div>
+    </header>
+
+    {/* HERO SECTION */}
+    <section className="mt-20 flex flex-col items-center gap-6 text-center">
+      <h1 className="text-4xl font-semibold leading-[1.05] text-zinc-900 dark:text-zinc-100 sm:text-5xl md:text-[64px]">
+        Plan. Edit. Verify.<br />
+        Coding Agents in Go
+        {(() => {
+          const [visible, setVisible] = React.useState(true);
+          React.useEffect(() => {
+            const interval = setInterval(() => setVisible(v => !v), 600);
+            return () => clearInterval(interval);
+          }, []);
+          return (
+            <span style={{
+              display: 'inline-block',
+              width: '0.5em',
+              height: '0.1em',
+              backgroundColor: '#00ADD8',
+              marginLeft: '0.1em',
+              verticalAlign: 'baseline',
+              position: 'relative',
+              top: '0.10em',
+              opacity: visible ? 1 : 0,
+              transition: 'opacity 0.5s ease-in-out',
+            }} />
+          );
+        })()}
+      </h1>
+      <p className="max-w-2xl text-base text-zinc-500 dark:text-zinc-400">
+        A deep-agent engine and Go SDK, built on Agno Go. It reads the repository, keeps a plan, edits files, runs the checks and reports, while you keep the persona and the prompts.
+      </p>
+
+      {/* QUICK START CARDS */}
+      <div className="mt-12 grid w-full max-w-5xl grid-cols-1 gap-4 md:grid-cols-3">
+        <HomeCard href="/quickstart" title="Get Started">
+          Install the SDK and run your first deep task.
+        </HomeCard>
+        <HomeCard href="/deep-workflow" title="Deep workflow">
+          One agent loop or a phased pipeline: pick the strategy.
+        </HomeCard>
+        <HomeCard href="/built-on-agno-go" title="Built on Agno Go">
+          The Agno Go agents, models, tools and workflows underneath.
+        </HomeCard>
+      </div>
+    </section>
+
+    {/* CODE EXAMPLES SECTION */}
+    <section className="mt-20 flex flex-col gap-6">
+      <div className="flex flex-col gap-2 text-center">
+        <p className="text-xs font-semibold uppercase tracking-[0.35em] text-zinc-500 dark:text-zinc-400">Build with deep-agent-go</p>
+      </div>
+      <div className="lg:p-10">
+        <CodeTabs tabs={codeTabs} defaultTab="sdk" />
+      </div>
+    </section>
+
+    {/* FOOTER SECTION */}
+    <section className="mt-20 pb-12">
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-5 sm:px-8 lg:grid-cols-4 lg:px-10">
+        <div>
+          <h3 className="mb-4 text-xs font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">Get Started</h3>
+          <ul className="space-y-3">
+            <FooterLink href="/introduction">What is deep-agent-go?</FooterLink>
+            <FooterLink href="/quickstart">Install and quick start</FooterLink>
+            <FooterLink href="/built-on-agno-go">Built on Agno Go</FooterLink>
+          </ul>
+        </div>
+
+        <div>
+          <h3 className="mb-4 text-xs font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">Running agents</h3>
+          <ul className="space-y-3">
+            <FooterLink href="/deep-workflow">Deep workflow</FooterLink>
+            <FooterLink href="/chat-and-sessions">Chat and sessions</FooterLink>
+            <FooterLink href="/models">Models</FooterLink>
+          </ul>
+        </div>
+
+        <div>
+          <h3 className="mb-4 text-xs font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">Capabilities</h3>
+          <ul className="space-y-3">
+            <FooterLink href="/tools">Tools and guard</FooterLink>
+            <FooterLink href="/workspace-index">Workspace index</FooterLink>
+            <FooterLink href="/context">Context and output limits</FooterLink>
+            <FooterLink href="/brain">Brain</FooterLink>
+            <FooterLink href="/skills">Skills</FooterLink>
+          </ul>
+        </div>
+
+        <div>
+          <h3 className="mb-4 text-xs font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">Reference</h3>
+          <ul className="space-y-3">
+            <FooterLink href="/configuration">Configuration</FooterLink>
+            <FooterLink href="https://pkg.go.dev/github.com/devalexandre/deep-agent-go">Go package docs</FooterLink>
+            <FooterLink href="https://devalexandre.github.io/agno-golang-docs/">Agno Go docs</FooterLink>
+          </ul>
+        </div>
+      </div>
+
+      {/* Footer Bottom */}
+      <div className="mx-auto mt-12 flex max-w-6xl items-center justify-between px-5 pt-8 sm:px-8 lg:px-10">
+        <p className="text-xs text-zinc-400 dark:text-zinc-500">deep-agent-go. An open-source deep-agent engine built on Agno Go.</p>
+        <div className="flex items-center gap-4">
+          <a href="https://github.com/devalexandre/deep-agent-go" className="text-zinc-400 dark:text-zinc-500 transition hover:text-[#00ADD8]">
+            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>

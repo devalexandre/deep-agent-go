@@ -1,0 +1,187 @@
+---
+title: Tools and the database guard
+sidebarTitle: Tools
+description: The code toolkit, the plan tool, the shell and the guard that blocks database writes.
+---
+
+The agents get a small toolset with clear names. There are no git tools: git goes through the shell, so the model is never offered a commit or push tool.
+
+| Tool | What it does | Given to |
+|------|--------------|----------|
+| `Code_ReadFile` | Reads a text file with numbered lines, in windows (`offset`, `limit`; 2,000 lines by default, long lines cut at 2,000 characters) | All agents |
+| `Code_EditFile` | Replaces exact text. Fails when `old_string` is missing, or matches more than once without `replace_all` | All agents |
+| `Code_WriteFile` | Creates a file, or replaces it whole; creates parent directories | All agents |
+| `Code_Grep` | Regex search over contents, up to 200 matches; uses ripgrep when installed | All agents |
+| `Code_Glob` | Finds files by pattern, such as `**/*.go`, up to 500 files | All agents |
+| `Code_ListDirectory` | Lists one directory | All agents |
+| `ShellTool_Execute` | Runs a command, behind the [database guard](#database-guard) | All agents, when the shell is on |
+| `Plan_Update` | Keeps the task plan | The deep agent of the `agent` strategy |
+| `Brain_*` | Project knowledge | All agents, when the [brain](/brain) is on |
+
+Search and glob skip `.git`, `node_modules`, `vendor`, `.venv`, `venv`, `__pycache__`, `dist`, `build`, `target`, `.next` and `.idea`.
+
+## Code tools
+
+`Code_EditFile` answers with a few numbered lines around the change, so the model sees the result without reading the file again. Small edits cost few output tokens and cannot cut a file short the way a full rewrite near the output limit can.
+
+Relative paths resolve against the workspace. Absolute paths and `~/` are accepted only when they point inside it.
+
+The code tools are confined to the workspace. A path outside it, a `..` that climbs out of it, or a symbolic link that leads out of it fails with an `OutsideWorkspaceError`, and the model reads the error.
+
+The tools are exported, so you can call them from Go or give them to your own Agno Go agent:
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	code := agent.NewCodeTool(".")
+
+	out, err := code.Grep(agent.CodeGrepParams{Pattern: "func main", Glob: "*.go"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+
+	out, err = code.ReadFile(agent.CodeReadParams{Path: "go.mod", Limit: 5})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+
+	plan := agent.NewPlanTool(func(steps []agent.PlanStep) {
+		fmt.Print(agent.FormatPlan(steps))
+	})
+	_, _ = plan.Update(agent.PlanUpdateParams{Steps: []string{
+		"done: read the handler",
+		"doing: add the endpoint",
+		"todo: run go test ./...",
+	}})
+}
+```
+
+## Plan tool
+
+`Plan_Update` takes the whole plan every time, one string per step, each starting with its status: `todo:`, `doing:` or `done:`. It also accepts `pending:`, `in_progress:`, `[ ]`, `[>]` and `[x]`; a step without a prefix is `todo`. The tool reminds the model to keep exactly one step as `doing` while work remains.
+
+Each change is reported as an activity of type `plan`, with the checklist from `FormatPlan` in `Result`:
+
+```text
+[x] read the handler
+[>] add the endpoint
+[ ] run go test ./...
+```
+
+The plan is cleared at the start of each deep run.
+
+## Shell
+
+The shell is the Agno Go `ShellTool`, limited to its `Execute` method. A command runs in the workspace. A `working_dir` the model passes is taken relative to the workspace and must stay inside it, or the call is refused. It is off in the SDK unless you set `EnableShell: true`. In the `agent` package it is on unless you set `DisableShell: true`.
+
+<Warning>
+The working directory is limited, the command is not: a command can still name paths outside the workspace in its arguments. The data gate and the approval settings are what review commands. To confine the shell fully, run the agent as a user, or in a container, that can only write where you want it to.
+</Warning>
+
+## Database guard
+
+A command that changes data in a database is never run without the user's explicit confirmation of that exact command. The check runs in code before the tool executes; it does not depend on the model following its instructions.
+
+```go main.go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+	"github.com/devalexandre/deep-agent-go/guard"
+)
+
+func main() {
+	fmt.Println(guard.Inspect(`psql -c "DELETE FROM users"`, "."))  // SQL that changes data: DELETE FROM
+	fmt.Println(guard.Inspect(`psql -c "SELECT * FROM users"`, ".")) // empty: nothing changes
+
+	coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+		ModelID:   "openai:gpt-4o",
+		Workspace: ".",
+		ConfirmDataChange: func(req guard.Request) bool {
+			fmt.Printf("%s\n%s\nRun it? [y/N] ", req.Reason, req.Command)
+			answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			return strings.TrimSpace(strings.ToLower(answer)) == "y"
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Later, for a run where nobody can answer (a background job):
+	coder.SetDataChangeConfirmer(nil) // every flagged command is blocked
+}
+```
+
+With `ConfirmDataChange` unset nobody can be asked, and **every flagged command is blocked**. The model gets a `BLOCKED` error that tells it not to retry through another command and to give the user the exact command.
+
+`guard.Request` has the toolkit name (`Tool`), the full `Command` and the `Reason`. The confirmer must return `true` only when the user said yes to that request.
+
+### What is flagged
+
+- SQL that writes: `INSERT`, `REPLACE INTO`, `MERGE`, `UPSERT`, `UPDATE ... SET`, `DELETE FROM`, `TRUNCATE`, `DROP TABLE/DATABASE/SCHEMA/INDEX/VIEW/COLUMN/MATERIALIZED`, `ALTER TABLE`, `COPY ... FROM`.
+- SQL files handed to a database client (`psql -f`, `mysql < file.sql`, `\i`, `.read`, `source`, or `cat file.sql | psql`). The file is read and checked; a file that cannot be read, or is larger than 4 MiB, is flagged.
+- Tools whose whole purpose is a database change: `pg_restore`, `mysqlimport`, `mongorestore`, `mongoimport`, `dropdb`, `createdb`, `dropuser`.
+- Migrations: `migrate`, `goose`, `atlas`, `dbmate`, `flyway`, `liquibase`, `prisma`, `alembic`, `rails`/`rake db:*`, `manage.py migrate`, `sqlx`, `knex`, `sequelize`, `typeorm`, `tern`, `sql-migrate`.
+- Write commands of `mongosh`/`mongo` and `redis-cli`/`valkey-cli`.
+
+A bare read-only command, such as `grep`, `cat`, `git`, `ls` or `diff`, with no shell operator is not flagged even when the text it searches contains SQL.
+
+<Warning>
+The guard reads the command the agent asks to run. It cannot see what a program does inside, so a script or binary that opens its own database connection is not detected. Give the agent read-only database credentials when that matters.
+</Warning>
+
+### Guard any Agno Go tool
+
+`guard.NewGate(dir, confirm).Wrap(tool)` checks every call of any Agno Go tool. The command text is taken from all the text arguments of the call, so it covers `command`, `args`, `query`, `sql` and the rest:
+
+```go main.go
+package main
+
+import (
+	"log"
+
+	agnoagent "github.com/devalexandre/agno-golang/agno/agent"
+	"github.com/devalexandre/agno-golang/agno/models"
+	"github.com/devalexandre/agno-golang/agno/models/openai/chat"
+	"github.com/devalexandre/agno-golang/agno/tools"
+	"github.com/devalexandre/agno-golang/agno/tools/toolkit"
+	"github.com/devalexandre/deep-agent-go/agent"
+	"github.com/devalexandre/deep-agent-go/guard"
+)
+
+func main() {
+	model, err := chat.NewOpenAIChat(models.WithID("gpt-4o"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	shell := tools.NewShellTool()
+	shell.Toolkit.IncludeTools("Execute")
+	gate := guard.NewGate(".", nil) // nil: flagged commands are always blocked
+
+	a, err := agnoagent.NewAgent(agnoagent.AgentConfig{
+		Model: model,
+		Tools: []toolkit.Tool{agent.NewCodeTool("."), gate.Wrap(shell)},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	a.PrintResponse("Count the Go files in this repository", false, true)
+}
+```

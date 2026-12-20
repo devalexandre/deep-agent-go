@@ -1,0 +1,132 @@
+---
+title: Configuration reference
+sidebarTitle: Configuration
+description: Every field of deepagent.DeepAgentConfig and agent.DeepAgentConfig.
+---
+
+There are two configuration structs. The SDK struct is the simpler one; `NewDeepAgent` maps it onto the `agent` struct.
+
+## SDK: `deepagent.DeepAgentConfig`
+
+Package `github.com/devalexandre/deep-agent-go`.
+
+| Field | Type | Default | Purpose |
+|-------|------|---------|---------|
+| `Model` | `string` | `gpt-4o` | Provider-prefixed model id, such as `openai:gpt-4o` or `ollama:llama3.1:8b`. See [Models](/models). |
+| `ModelBaseURL` | `string` | provider default | Overrides the provider base URL. Required for an unknown provider name. |
+| `APIKey` | `string` | `$GINGA_API_KEY` | Provider key. When both are empty, the provider's own variable is used. |
+| `Workspace` | `string` | `.` | Repository root the agent works on. Made absolute. |
+| `EnableShell` | `bool` | `false` | Gives the agents the shell tool for builds, tests and inspection. |
+| `CompressToolResults` | `bool` | `false` | Smaller phase hand-offs and summarized tool output. See [Context](/context). |
+| `MaxIterations` | `int` | `8` | Tool-call budget per agent. The `agent` strategy's single agent gets three times this. |
+| `DeepStrategy` | `string` | `agent` | `agent` (one loop) or `phased` (pipeline). See [Deep workflow](/deep-workflow). |
+| `MaxOutputTokens` | `int` | from the model | Most tokens in one model answer. See [Output tokens](/context#output-tokens). |
+| `ContextTokens` | `int` | `8192` | Context window requested from Ollama (`num_ctx`). |
+| `SkillsPath` | `string` | none | Local folder of extra skills. |
+| `SkillURLs` | `[]string` | none | Zip or GitHub URLs of extra skills. |
+| `Skills` | `[]string` | none | Skill names to turn on for every agent. |
+| `Brain` | `bool` | `false` | Turns on the persistent [brain](/brain). |
+| `BrainProject` | `string` | workspace directory name | Project that scopes the brain knowledge. |
+| `BrainDir` | `string` | `~/.agno/brain` | Brain root directory. |
+| `ConfirmDataChange` | `guard.Confirmer` | `nil` (block) | Asks the user before a database write. See [Database guard](/tools#database-guard). |
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+	"github.com/devalexandre/deep-agent-go/guard"
+)
+
+func main() {
+	out, err := deepagent.RunDeepAgent("Upgrade the logger to slog", deepagent.DeepAgentConfig{
+		Model:               "gemini:gemini-2.5-pro",
+		APIKey:              "", // empty: $GINGA_API_KEY, then the provider's own variable
+		ModelBaseURL:        "",
+		Workspace:           ".",
+		EnableShell:         true,
+		CompressToolResults: true,
+		MaxIterations:       12,
+		DeepStrategy:        "agent",
+		MaxOutputTokens:     0, // 0: picked from the model
+		ContextTokens:       0, // Ollama only
+		Skills:              []string{"go-expert"},
+		Brain:               true,
+		BrainProject:        "billing",
+		ConfirmDataChange:   func(guard.Request) bool { return false },
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+### SDK functions
+
+| Function | What it does |
+|----------|--------------|
+| `NewDeepAgent(config) (*DeepAgent, error)` | Builds a reusable agent. |
+| `(*DeepAgent).Run(ctx, task, opts...) (string, error)` | Runs one deep task. |
+| `RunDeepAgent(task, config, opts...) (string, error)` | Builds an agent and runs one task with `context.Background()`. |
+| `RunDeepAgentContext(ctx, task, config, opts...) (string, error)` | The same, with your context. |
+| `WithUserID(id)`, `WithSessionID(id)` | Add `user_id` / `session_id` to an `SDK RUN CONTEXT` header in the task text. |
+
+## Engine: `agent.DeepAgentConfig`
+
+Package `github.com/devalexandre/deep-agent-go/agent`. It has the same options under some different names, plus the chat name, the prompts and a few switches for tests and tooling.
+
+| Field | Type | Default | SDK field / purpose |
+|-------|------|---------|---------------------|
+| `ModelID` | `string` | `gpt-4o` | `Model` |
+| `ModelBaseURL` | `string` | provider default | `ModelBaseURL` |
+| `APIKey` | `string` | `$GINGA_API_KEY` | `APIKey` |
+| `Workspace` | `string` | current directory | `Workspace` |
+| `DisableShell` | `bool` | `false` (shell **on**) | The opposite of `EnableShell` |
+| `ToolCallLimit` | `int` | `32` | `MaxIterations` |
+| `CompressResults` | `bool` | `false` | `CompressToolResults` |
+| `DeepStrategy` | `string` | `agent` | `DeepStrategy`; also `agent.DeepStrategyAgent`, `agent.DeepStrategyPhased` |
+| `MaxOutputTokens` | `int` | from the model | `MaxOutputTokens` |
+| `ContextTokens` | `int` | `agent.DefaultOllamaContext` (8192) | `ContextTokens` |
+| `SkillsPath` | `string` | none | `SkillsPath` |
+| `SkillURLs` | `[]string` | none | `SkillURLs` |
+| `AdditionalSkills` | `[]string` | none | `Skills` |
+| `SkillsCacheDir` | `string` | `~/.skills` | Cache folder for skills from URLs |
+| `Brain`, `BrainDir`, `BrainProject` | | | Same as the SDK |
+| `ConfirmDataChange` | `guard.Confirmer` | `nil` (block) | `ConfirmDataChange` |
+| `SkipModelCheck` | `bool` | `false` | Skips the Ollama startup check, for tests and offline construction |
+| `Name` | `string` | `Deep Agent` | Display name of the chat agent and of the deep agent |
+| `Prompts` | `agent.Prompts` | generic defaults | Per-role instruction builders. See [Customize the prompts](/deep-workflow#customize-the-prompts). |
+
+<Note>
+The defaults differ: the shell is **on** and the tool budget is **32** in the `agent` package, while the SDK turns the shell off and uses a budget of 8 unless you say otherwise.
+</Note>
+
+### `agent.DeepAgent` methods
+
+| Method | What it does |
+|--------|--------------|
+| `NewDeepAgentWithConfig(config)` | Builds the agent. `NewDeepAgent(apiKey)` is a shorter form kept for compatibility. |
+| `DeepWork(ctx, task)` | Runs a deep task. |
+| `DeepWorkWithProgress(ctx, task, progress)` | Also reports step names. |
+| `DeepWorkWithActivity(ctx, task, progress, activity)` | Also reports tool calls and plan changes. |
+| `Chat(ctx, message)`, `ChatWithActivity(ctx, message, activity)` | A chat turn with session history. |
+| `ChatSessionID()`, `ResetChatSession(id)` | The current session, and a fresh one. |
+| `SetDataChangeConfirmer(confirm)` | Installs or removes (`nil`) the database-write confirmer. |
+| `Status()` | Timings and counters. |
+| `Workspace()`, `ModelID()` | The resolved workspace and model label. |
+
+## Files and environment
+
+| Path or variable | Used for |
+|------------------|----------|
+| `GINGA_API_KEY` | API key for any provider |
+| `FREELLMAPI_API_KEY`, `LLAMAFILE_API_KEY`, `REPOAI_API_KEY` | Keys for those providers |
+| `~/.ginga-context/sessions.db` | Chat session history (SQLite) |
+| `~/.ginga-index/` | Workspace index cache |
+| `~/.agno/brain/<project>/` | Brain knowledge |
+| `~/.skills/` | Skills downloaded from URLs |
+| `<user cache dir>/deep-agent-go/skills-<hash>/` | Built-in skills written out of the binary |

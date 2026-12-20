@@ -1,0 +1,70 @@
+---
+title: What is deep-agent-go?
+sidebarTitle: Introduction
+description: A reusable deep-agent engine and Go SDK for coding agents, built on Agno Go.
+---
+
+**deep-agent-go** is a reusable deep-agent engine and Go SDK for building coding and engineering agents that take a task from start to finish. It is built on [Agno Go](https://devalexandre.github.io/agno-golang-docs/).
+
+It ships the generic machinery and leaves the persona and the prompts to you:
+
+- **Deep mode** that reads the repository, keeps a plan, edits files, runs the checks and reports. It runs as [one agent loop](/deep-workflow) by default, or as a phased pipeline.
+- An **interactive chat agent** with [session history](/chat-and-sessions) stored in SQLite.
+- **[Model selection](/models)** across 22 provider names (some are aliases) with one string, such as `openai:gpt-4o` or `ollama:qwen3:8b`.
+- A small **[toolset](/tools)** for code: windowed reads, exact-text edits, grep and glob, an optional shell, and a guard that blocks database writes unless the user confirms them.
+- **[Workspace knowledge](/workspace-index)** built at startup: a cached file index, local signals and the repository's markdown.
+- **[Context compaction](/context)** between phases and an output token limit picked per model.
+- An optional, persistent **[brain](/brain)** that keeps durable project knowledge across runs.
+- **[Built-in skills](/skills)** embedded in the binary, plus your own from a folder or a URL.
+
+<Note>
+deep-agent-go is the open-source base extracted from the private Ginga coding CLI. Some names in the code still show that origin, such as the `GINGA_API_KEY` variable and the `~/.ginga-context` and `~/.ginga-index` directories.
+</Note>
+
+## Two ways in
+
+| Package | Import | Use it for |
+|---------|--------|------------|
+| SDK | `github.com/devalexandre/deep-agent-go` (package `deepagent`) | Run deep tasks with a small configuration struct. |
+| Engine | `github.com/devalexandre/deep-agent-go/agent` | Custom prompts per role, a display name, the chat agent, progress and activity callbacks, runtime status. |
+| Guard | `github.com/devalexandre/deep-agent-go/guard` | Check shell commands for database writes, or wrap any Agno Go tool with the check. |
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	out, err := deepagent.RunDeepAgent("Review the auth package and suggest improvements", deepagent.DeepAgentConfig{
+		Model:       "openai:gpt-4o",
+		Workspace:   ".",
+		EnableShell: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Install and quick start" href="/quickstart">
+    Add the module and run your first deep task.
+  </Card>
+  <Card title="Deep workflow" href="/deep-workflow">
+    The `agent` and `phased` strategies.
+  </Card>
+  <Card title="Configuration" href="/configuration">
+    Every field of both configuration structs.
+  </Card>
+  <Card title="Built on Agno Go" href="/built-on-agno-go">
+    Which Agno Go packages power it.
+  </Card>
+</CardGroup>

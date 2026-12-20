@@ -1,0 +1,116 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "deep-agent-go",
+  "banner": {
+    "content": "deep-agent-go is built on [Agno Go](https://devalexandre.github.io/agno-golang-docs/).",
+    "dismissible": true
+  },
+  "colors": {
+    "primary": "#00ADD8",
+    "light": "#00ADD8",
+    "dark": "#00ADD8"
+  },
+  "favicon": "/favicon.svg",
+  "contextual": {
+    "options": [
+      "copy",
+      "mcp",
+      "cursor",
+      "chatgpt",
+      "claude"
+    ]
+  },
+  "logo": {
+    "light": "/logo/deep-agent-go-light.svg",
+    "dark": "/logo/deep-agent-go-dark.svg",
+    "href": "https://devalexandre.github.io/deep-agent-go"
+  },
+  "background": {
+    "color": {
+      "light": "#FFFFFF",
+      "dark": "#111113"
+    }
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "Agno Go",
+        "href": "https://devalexandre.github.io/agno-golang-docs/"
+      }
+    ],
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/devalexandre/deep-agent-go"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/devalexandre/deep-agent-go"
+    }
+  },
+  "fonts": {
+    "heading": {
+      "family": "Inter",
+      "weight": 750,
+      "display": "swap"
+    },
+    "body": {
+      "family": "Inter",
+      "weight": 400,
+      "display": "swap"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Home",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "index"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Docs",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "built-on-agno-go"
+            ]
+          },
+          {
+            "group": "Running agents",
+            "pages": [
+              "deep-workflow",
+              "chat-and-sessions",
+              "models"
+            ]
+          },
+          {
+            "group": "Capabilities",
+            "pages": [
+              "tools",
+              "workspace-index",
+              "context",
+              "brain",
+              "skills"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "configuration"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,66 @@
+---
+title: Built on Agno Go
+description: The Agno Go packages under deep-agent-go, and where to read more about them.
+---
+
+deep-agent-go is built on [Agno Go](https://devalexandre.github.io/agno-golang-docs/), a Go framework for agents, teams and workflows. deep-agent-go adds the coding-agent layer on top: the deep workflow, the code and plan tools, workspace knowledge, the brain, the database guard and the built-in skills. Agno Go provides the agent runtime, the model clients, the tool system, the skill loader, session storage and the workflow engine.
+
+The module depends on `github.com/devalexandre/agno-golang v0.2.2` (see `go.mod`).
+
+## What it uses
+
+| Agno Go package | Used for | Read more |
+|-----------------|----------|-----------|
+| `agno/agent` | Every agent in deep-agent-go is an Agno Go `Agent`: the deep agent, the chat agent, the five phase agents and the brain curator. deep-agent-go sets the model, instructions, tools, skills, tool-call limit, retries with exponential backoff, session history and the tool hooks that produce [activity events](/deep-workflow#follow-the-run). | [Agents](https://devalexandre.github.io/agno-golang-docs/agents/overview) |
+| `agno/models` and the provider packages | The [model string](/models) maps to Agno Go constructors: `openai/chat`, `openai/like`, `anthropic`, `google/gemini`, `aws`, `azure`, `ollama`, `groq`, `deepseek`, `dashscope`, `openrouter`, `together` and `vllm`. Options such as the model id, API key, base URL, `max_tokens` and Ollama parameters go through `models.OptionClient`. | [Models](https://devalexandre.github.io/agno-golang-docs/models/overview) |
+| `agno/tools/toolkit` | The `Code`, `Plan` and `Brain` tools are Agno Go toolkits: each method is registered with a parameter struct, and the model sees names such as `Code_EditFile`. The [guard](/tools#database-guard) wraps any `toolkit.Tool`. | [Creating toolkits](https://devalexandre.github.io/agno-golang-docs/tools/creating-tools/toolkits) |
+| `agno/tools` | The shell is Agno Go's `ShellTool`, limited to `Execute`. | [Tools](https://devalexandre.github.io/agno-golang-docs/tools/overview) |
+| `agno/skill` | Built-in, local and downloaded [skills](/skills) are loaded with `skill.NewLocalSkills` behind one combined `SkillLoader`, and activated per agent. | [Skills](https://devalexandre.github.io/agno-golang-docs/skills/overview) |
+| `agno/storage`, `agno/storage/sqlite` | The [chat session history](/chat-and-sessions) is Agno Go session storage in a SQLite file. | [Session storage](https://devalexandre.github.io/agno-golang-docs/database/session-storage) |
+| `agno/flow`, `agno/workflow/v2` | The [phased strategy](/deep-workflow#the-phased-strategy) is an Agno Go workflow built with the flow builder. Each phase is a step; progress comes from the workflow's step-started events. | [Flow builder](https://devalexandre.github.io/agno-golang-docs/workflows/workflow-patterns/flow-builder) |
+
+## Mix the two
+
+Because the building blocks are Agno Go types, you can use deep-agent-go pieces inside your own Agno Go agents. Here a plain Agno Go agent gets the deep-agent-go code toolkit and a guarded shell:
+
+```go main.go
+package main
+
+import (
+	"log"
+
+	agnoagent "github.com/devalexandre/agno-golang/agno/agent"
+	"github.com/devalexandre/agno-golang/agno/models"
+	"github.com/devalexandre/agno-golang/agno/models/openai/chat"
+	"github.com/devalexandre/agno-golang/agno/tools"
+	"github.com/devalexandre/agno-golang/agno/tools/toolkit"
+	"github.com/devalexandre/deep-agent-go/agent"
+	"github.com/devalexandre/deep-agent-go/guard"
+)
+
+func main() {
+	model, err := chat.NewOpenAIChat(models.WithID("gpt-4o"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	shell := tools.NewShellTool()
+	shell.Toolkit.IncludeTools("Execute")
+	gate := guard.NewGate(".", nil) // nil: flagged commands are always blocked
+
+	a, err := agnoagent.NewAgent(agnoagent.AgentConfig{
+		Model: model,
+		Tools: []toolkit.Tool{agent.NewCodeTool("."), gate.Wrap(shell)},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	a.PrintResponse("Count the Go files in this repository", false, true)
+}
+```
+
+`agent.NewPlanTool` and `agent.NewBrainTool` are toolkits too, and can be added the same way.
+
+<Card title="Agno Go documentation" icon="book" href="https://devalexandre.github.io/agno-golang-docs/">
+  Agents, teams, workflows, models, tools, memory, knowledge and AgentOS in Go.
+</Card>

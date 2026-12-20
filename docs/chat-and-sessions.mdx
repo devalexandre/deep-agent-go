@@ -1,0 +1,106 @@
+---
+title: Chat agent and sessions
+sidebarTitle: Chat and sessions
+description: Short conversational turns with history kept in a local SQLite session store.
+---
+
+Every `agent.DeepAgent` also has an interactive chat agent, for questions and short tasks that do not need a full deep run. It has the same tools as the deep agent except the plan tool, and the chat skills: the programming skills, `codebase-analysis` and `deep-agent-planning`.
+
+The chat agent is part of the `agent` package. The SDK's `Run` always runs a [deep task](/deep-workflow).
+
+## Chat
+
+```go main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	ctx := context.Background()
+	coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+		ModelID:   "openai:gpt-4o",
+		Workspace: ".",
+		Name:      "Repo Helper",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println("session:", coder.ChatSessionID())
+
+	reply, err := coder.Chat(ctx, "What does the auth middleware do?")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(reply)
+
+	// The previous turn is part of the history, so a follow-up works.
+	reply, err = coder.Chat(ctx, "And where is it registered?")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(reply)
+
+	// Forget the conversation: the chat agent is rebuilt with a new session id.
+	if err := coder.ResetChatSession("my-new-session"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+`ChatWithActivity(ctx, message, activity)` reports the tool calls of the turn, with the same `AgentActivity` values as a [deep run](/deep-workflow#follow-the-run).
+
+`Name` is the display name of the chat agent, and of the deep agent of the `agent` strategy. It defaults to `Deep Agent`.
+
+## How history works
+
+- History lives in a SQLite file at `~/.ginga-context/sessions.db`, table `ginga_sessions`, through the Agno Go SQLite storage.
+- Each new `DeepAgent` starts a session with the id `cli-<unix nanoseconds>`. `ChatSessionID` returns it.
+- The last **4 runs** of the session are added to each request.
+- `ResetChatSession(id)` rebuilds the chat agent with a new session id, so the history is empty. If the rebuild fails, the previous agent and id are kept.
+- When the store cannot be opened, a warning is printed to stderr and the chat works without history.
+
+<Note>
+The deep agents do not use this history. Their state goes from step to step inside the run.
+</Note>
+
+## Runtime status
+
+`Status()` returns timings and counters for the agent: startup, workspace index, skills, chat and deep runs.
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	coder, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+		ModelID:   "openai:gpt-4o",
+		Workspace: ".",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	s := coder.Status()
+	fmt.Printf("workspace %s, model %s\n", s.Workspace, s.ModelID)
+	fmt.Printf("index: %d files in %s (from cache: %t)\n", s.IndexFiles, s.IndexDuration, s.IndexFromCache)
+	fmt.Printf("startup took %s\n", s.StartupDuration)
+	for _, p := range s.LastDeepPhases {
+		fmt.Println(p.Name, p.Duration)
+	}
+}
+```
+
+`ChatRuns`, `DeepRuns`, `LastChatDuration`, `LastDeepDuration` and `LastDeepPhases` update after each run. `Workspace()` and `ModelID()` return the resolved workspace path and the model label, such as `openai:gpt-4o`.

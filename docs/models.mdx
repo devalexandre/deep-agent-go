@@ -1,0 +1,120 @@
+---
+title: Models
+description: Pick a provider and a model with one string, from hosted APIs to local servers.
+---
+
+The model is one string: `provider:model-id`. The SDK field is `Model`; in the `agent` package it is `ModelID`.
+
+```go
+deepagent.DeepAgentConfig{Model: "gemini:gemini-2.5-pro"}
+agent.DeepAgentConfig{ModelID: "ollama:qwen3:8b"}
+```
+
+## How the string is read
+
+| You write | Provider | Model id |
+|-----------|----------|----------|
+| `openai:gpt-4o` | `openai` | `gpt-4o` |
+| `ollama:qwen3:8b` | `ollama` | `qwen3:8b` (split at the first colon only) |
+| `gpt-4o` (no colon) | `openai` | `gpt-4o` |
+| `gemini` (a provider name alone) | `gemini` | none is passed to the model |
+| empty | `openai` | `gpt-4o` |
+
+The provider name is case-insensitive.
+
+<Tip>
+Always write the model id. With a provider name alone no id is passed, and the Agno Go model options start from `gpt-4o`, which other providers do not serve. Only `llamafile` and `repoai` handle a missing id themselves: `llamafile` serves the one model it was started with, and `repoai` uses `claude-sonnet-5-5`.
+</Tip>
+
+## Providers
+
+Each provider name maps to an Agno Go model constructor:
+
+| Provider names | Agno Go model |
+|----------------|---------------|
+| `openai`, `openai-chat`, `openai-responses` | OpenAI Chat (`models/openai/chat`) |
+| `anthropic` | Anthropic (`models/anthropic`) |
+| `gemini`, `google` | Gemini (`models/google/gemini`) |
+| `aws`, `bedrock` | AWS Bedrock (`models/aws`) |
+| `azure`, `azure-openai` | Azure OpenAI (`models/azure`) |
+| `ollama` | Ollama (`models/ollama`) |
+| `groq` | Groq |
+| `deepseek` | DeepSeek |
+| `dashscope` | DashScope |
+| `openrouter` | OpenRouter |
+| `together` | Together |
+| `vllm` | vLLM |
+| `openai-compatible`, `openai-like` | Any OpenAI-compatible API (`models/openai/like`) |
+| `freellmapi` | OpenAI-compatible, base URL `http://localhost:3001/v1` by default |
+| `llamafile` | OpenAI-compatible, base URL `http://127.0.0.1:8080/v1` by default, model id optional |
+| `repoai` | Anthropic-compatible gateway, base URL `https://api.repostore.shop` by default |
+
+`agent.SupportedModelProviders()` returns the names, sorted.
+
+**Unknown provider names.** A name that is not in the table works when you set a base URL: it is treated as an OpenAI-compatible endpoint. Without a base URL, building the agent fails with the list of supported providers.
+
+```go
+deepagent.DeepAgentConfig{
+	Model:        "my-gateway:some-model",
+	ModelBaseURL: "https://llm.example.com/v1",
+}
+```
+
+## API keys
+
+The key comes from the first of:
+
+1. `APIKey` in the configuration.
+2. The `GINGA_API_KEY` environment variable.
+3. The provider's own variable, read by the Agno Go model, for example `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `DASHSCOPE_API_KEY`.
+
+Some providers have their own rules:
+
+- `freellmapi` and `llamafile` read `FREELLMAPI_API_KEY` and `LLAMAFILE_API_KEY`. Without one, they send the placeholder `not-required`, so an unrelated `OPENAI_API_KEY` is never sent to a local or third-party endpoint.
+- `repoai` reads `REPOAI_API_KEY` and fails when no key is set. It never falls back to `ANTHROPIC_API_KEY`. Its default model is `claude-sonnet-5-5`.
+
+## Local models with Ollama
+
+For an `ollama:` model, building the agent asks the server about the model first (`POST /api/show`, 10-second timeout). It fails at startup, with the fix, when:
+
+- the server does not answer;
+- the model does not exist (the message tells you to run `ollama pull <model>`);
+- the model cannot call tools, which the agent needs to read and edit files.
+
+A server that does not implement `/api/show` is not checked. For a model that reports the `thinking` capability, reasoning is turned off (`think: false`): small thinking models tend to stop after reasoning, with no answer and no tool call.
+
+Every request sends `num_ctx`, because Ollama otherwise loads a model with a 4,096-token window and silently cuts the prompt. The default is `agent.DefaultOllamaContext`, 8,192 tokens; raise it with `ContextTokens` when the hardware allows.
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	fmt.Println(agent.SupportedModelProviders())
+
+	ag, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Model:         "ollama:qwen3:8b",
+		ModelBaseURL:  "http://localhost:11434",
+		ContextTokens: 16384, // Ollama num_ctx; default 8192
+	})
+	if err != nil {
+		log.Fatal(err) // e.g. the model is not pulled, or it cannot call tools
+	}
+	_ = ag
+}
+```
+
+<Note>
+The Ollama startup errors are currently written in Portuguese.
+</Note>
+
+## Output tokens
+
+The `max_tokens` of each request is picked from the model. See [Context and output limits](/context#output-tokens) for the table, and `MaxOutputTokens` to set it yourself.

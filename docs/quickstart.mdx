@@ -1,0 +1,117 @@
+---
+title: Install and quick start
+sidebarTitle: Quick start
+description: Add deep-agent-go to a Go module and run a deep task with the SDK.
+---
+
+## Requirements
+
+- Go 1.26 or newer (the `go` directive in the module's `go.mod`).
+- A key for the model provider you pick, for example `OPENAI_API_KEY`. A local [Ollama](/models#local-models-with-ollama) server needs no key.
+- Optional: `rg` (ripgrep) on the `PATH`. The grep tool and the workspace signals use it when it is installed.
+
+## Install
+
+```bash
+go get github.com/devalexandre/deep-agent-go
+```
+
+## Run one task
+
+`RunDeepAgent` builds an agent, runs one deep task in the workspace and returns the final answer.
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	out, err := deepagent.RunDeepAgent("Review the auth package and suggest improvements", deepagent.DeepAgentConfig{
+		Model:       "openai:gpt-4o",
+		Workspace:   ".",
+		EnableShell: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+```bash
+export OPENAI_API_KEY=sk-...
+go run .
+```
+
+<Warning>
+The agent edits files in `Workspace`. With `EnableShell: true` it also runs commands, such as builds, tests and git. Run it on a repository you can restore, for example with a clean git tree.
+</Warning>
+
+`RunDeepAgentContext` does the same with a context you pass in.
+
+## Reuse one agent
+
+Building an agent indexes the workspace and loads the skills. Build it once with `NewDeepAgent` and call `Run` for each task:
+
+```go main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	ag, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Model:     "openai:gpt-4o",
+		Workspace: ".",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	res, err := ag.Run(context.Background(), "Explain the build pipeline",
+		deepagent.WithUserID("user-42"),
+		deepagent.WithSessionID("onboarding"),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+`WithUserID` and `WithSessionID` put an `SDK RUN CONTEXT` header with `user_id` and `session_id` in front of the task text. They do not load stored history: for a conversation with history, use the [chat agent](/chat-and-sessions).
+
+## What the SDK sets for you
+
+`NewDeepAgent` fills in these defaults before it builds the agent:
+
+| Field | Default |
+|-------|---------|
+| `APIKey` | `$GINGA_API_KEY`; when that is empty too, the provider's own variable, such as `OPENAI_API_KEY` |
+| `Workspace` | `.` |
+| `Model` | `gpt-4o` (read as `openai:gpt-4o`) |
+| `MaxIterations` | `8` tool calls per agent |
+| `Skills`, `SkillURLs` | Split on commas, trimmed and deduplicated |
+
+The shell is off unless you set `EnableShell: true`. See the [configuration reference](/configuration) for every field.
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Deep workflow" href="/deep-workflow">
+    How a deep run works, and the phased alternative.
+  </Card>
+  <Card title="Models" href="/models">
+    Pick a provider and a model with one string.
+  </Card>
+</CardGroup>

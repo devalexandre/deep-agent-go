@@ -1,0 +1,144 @@
+---
+title: Brain
+description: A persistent, project-scoped knowledge base that carries learnings from one run to the next.
+---
+
+The **brain** is an optional knowledge base, kept per project and shared by all agents and runs. The agent recalls what earlier runs learned before it works, and saves durable learnings after. Knowledge builds up without inflating the context: prompts only carry a small index, and the full entries are read on demand.
+
+## Turn it on
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	out, err := deepagent.RunDeepAgent("Add a health endpoint", deepagent.DeepAgentConfig{
+		Model:     "openai:gpt-4o",
+		Workspace: ".",
+		Brain:     true, // enable the brain
+		// BrainProject: "my-service",   // defaults to the workspace directory name
+		// BrainDir:     "/custom/root", // defaults to ~/.agno/brain
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+With `Brain: true`:
+
+- Every agent gets the `Brain` tool and the `brain` skill, which tells it how to use the tool.
+- The brain index is added to the [workspace knowledge](/workspace-index) of every agent.
+- A deep run recalls knowledge that matches the task first. In the `agent` strategy it goes in front of the task; in the `phased` strategy it is the `brain-recall` step. Neither needs a model call.
+- After the run, a **Brain Curator** agent saves only durable, reusable learnings: architecture, stable conventions, build and test commands that worked, non-obvious pitfalls. It skips task details, secrets and what is already stored. If the curator fails in the `agent` strategy, the run still returns its answer and a `warning` activity reports the failure.
+
+If the brain directory cannot be created, a warning is printed to stderr and the agent runs without the brain.
+
+## The Brain tool
+
+| Method | What it does |
+|--------|--------------|
+| `Brain_Recall` | Searches by keywords (`query`) and/or `topic`. An empty query with a topic returns the whole topic. |
+| `Brain_ListTopics` | The index: topics, subtopics, descriptions and metadata, without bodies. |
+| `Brain_Remember` | Saves `content` under `topic` / `subtopic` (default `General`), with an optional `description` and `metadata`. |
+| `Brain_Forget` | Removes a subtopic, or the whole topic when `subtopic` is empty. |
+
+**Search.** The query is split into lowercase words of three or more letters or digits. An entry matches when any word appears in its topic, subtopic, description, metadata or content.
+
+**Remember.** When the subtopic exists, the new content is appended, a non-empty description replaces the old one and metadata keys are merged, new keys winning. With `replace: true` all three are overwritten.
+
+## Entry format
+
+Each topic is a markdown file. Each subtopic is a `## ` section with optional YAML frontmatter holding a `description` and `metadata`. Entries without frontmatter read as plain content.
+
+```markdown
+# Config
+
+## Env bool parser
+---
+description: Reads a boolean flag from the environment with a default
+metadata:
+  method: "func envBool(name string, def bool) bool"
+  tags: [env, config]
+  file: agent/config.go
+---
+Returns the default when the var is unset; treats 0/false/no/off/empty as false.
+```
+
+The `description` is the line the agent reads in its context to judge relevance. The `metadata` holds search hints, such as function signatures, tags and file paths, so an entry is found by the symbol or file it is about even when its body does not mention it.
+
+## On disk
+
+```text
+~/.agno/brain/<project>/
+  <topic-slug>.md   # one file per topic; subtopics are "## " sections
+  index.md          # generated: titles, descriptions and metadata, no bodies
+```
+
+The project name is turned into a slug (lowercase letters, digits and dashes); an empty one becomes `default`. Knowledge is plain markdown, easy to read, edit and version by hand. Store durable facts only, never task state or secrets.
+
+## Use the store from Go
+
+`BrainStore` is exported, so you can seed or inspect the brain from your own code:
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/deep-agent-go/agent"
+)
+
+func main() {
+	store, err := agent.NewBrainStore("", "my-service") // "" = ~/.agno/brain
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	err = store.Remember("Build & Test", "Unit tests",
+		"Run `go test ./...` from the repository root; integration tests need `-tags integration`.",
+		false, // append instead of replace
+		"How to run the test suites",
+		map[string]any{"tags": []string{"test", "go"}},
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	matches, err := store.Recall("integration tests", "")
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, m := range matches {
+		fmt.Printf("%s > %s: %s\n", m.Topic, m.Subtopic, m.Description)
+	}
+
+	index, _ := store.Index() // what the agents see: titles, descriptions, metadata
+	fmt.Println(index)
+	fmt.Println("stored in", store.Dir())
+}
+```
+
+Output:
+
+```text
+Build & Test > Unit tests: How to run the test suites
+# Brain Index — my-service
+
+## Build & Test
+- Unit tests — How to run the test suites
+  - tags: test, go
+
+stored in /home/you/.agno/brain/my-service
+```
+
+`ListTopics()` returns the topics with their sections, `Forget(topic, subtopic)` removes entries, and `NewBrainTool(store)` wraps a store as an Agno Go toolkit for your own agents.

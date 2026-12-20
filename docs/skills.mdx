@@ -1,0 +1,83 @@
+---
+title: Skills
+description: Built-in skills embedded in the binary, and your own from a folder or a URL.
+---
+
+Skills are folders with a `SKILL.md` file: instructions an agent loads when they apply. deep-agent-go uses the Agno Go skill loader, so the format is the one described in the [Agno Go skills docs](https://devalexandre.github.io/agno-golang-docs/skills/overview).
+
+## Built-in skills
+
+These skills are embedded in the binary. On first use they are written to `<user cache dir>/deep-agent-go/skills-<hash>`, where the hash comes from their content, so a new version writes a fresh copy and old copies are never reused. If that fails, the agents run without built-in skills.
+
+| Skill | On by default for |
+|-------|-------------------|
+| `go-expert`, `go-programming`, `python-programming`, `node-programming`, `rust-programming`, `elixir-programming` | Every agent |
+| `codebase-analysis` | Every agent |
+| `deep-agent-planning` | Chat, planner, implementer, verifier, reporter and the deep agent |
+| `brain` | Every agent, when the [brain](/brain) is on |
+| `context-compaction` | Nobody: add it by name |
+| `gcp-log-search` | Nobody: add it by name |
+
+The user cache dir is `os.UserCacheDir()`, for example `~/.cache` on Linux.
+
+## Add your own
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	out, err := deepagent.RunDeepAgent("Find why the checkout job fails", deepagent.DeepAgentConfig{
+		Model:      "openai:gpt-4o",
+		Workspace:  ".",
+		SkillsPath: "~/my-skills", // one folder per skill, each with a SKILL.md
+		SkillURLs:  []string{"https://github.com/your-org/your-skills"},
+		Skills:     []string{"gcp-log-search", "release-notes"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+| Field (SDK) | Field (`agent`) | What it does |
+|-------------|-----------------|--------------|
+| `SkillsPath` | `SkillsPath` | A local folder of skills. `~` is expanded. Skills here are not validated. |
+| `SkillURLs` | `SkillURLs` | Zip archives over `http` or `https`, downloaded once and cached. |
+| `Skills` | `AdditionalSkills` | Skill names to turn on for every agent, from any source: built-in, folder or URL. Comma-separated values are split. |
+
+Loading a skill makes it available; naming it in `Skills` turns it on for the agents. In the example, `release-notes` stands for a skill in `~/my-skills` or in the archive.
+
+### Skills from a URL
+
+- A GitHub repository URL such as `https://github.com/owner/repo` downloads the `main` branch as a zip. `https://github.com/owner/repo/tree/<branch>` picks another branch.
+- Any other URL must point to a zip archive.
+- The archive is unpacked into the cache, `~/.skills/<hash of the URL>`, and reused on later runs. Delete that folder to download it again.
+- Inside the archive, the skills root is the folder with `SKILL.md` files closest to the top, preferring `internal/skills` and `skills` folders.
+- Paths that leave the archive (`..` or absolute) are refused.
+
+`SkillsCacheDir` in the `agent` package changes the cache folder; the SDK always uses `~/.skills`.
+
+## Write a skill
+
+```markdown ~/my-skills/release-notes/SKILL.md
+---
+name: release-notes
+description: "Write release notes from the git log since the last tag."
+---
+
+# Release notes
+
+1. Find the last tag with `git describe --tags --abbrev=0`.
+2. Read `git log <tag>..HEAD --oneline`.
+3. Group the commits into Features, Fixes and Other, and write them to RELEASE_NOTES.md.
+```
+
+`Status()` reports the skill loader: `SkillsLoadCalls`, `SkillsCacheHits`, `SkillsLoaded` and `SkillsLastLoadDuration`. Skills are loaded once per agent and reused.

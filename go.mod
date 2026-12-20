@@ -1,4 +1,4 @@
-module github.com/devalexandre/deep-agent-ginga
+module github.com/devalexandre/deep-agent-go
 
 go 1.26.0
 

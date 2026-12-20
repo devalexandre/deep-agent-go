@@ -17,7 +17,7 @@ import (
 	"github.com/devalexandre/agno-golang/agno/tools"
 	"github.com/devalexandre/agno-golang/agno/tools/toolkit"
 	v2 "github.com/devalexandre/agno-golang/agno/workflow/v2"
-	"github.com/devalexandre/deep-agent-ginga/guard"
+	"github.com/devalexandre/deep-agent-go/guard"
 )
 
 const defaultModelID = "gpt-4o"

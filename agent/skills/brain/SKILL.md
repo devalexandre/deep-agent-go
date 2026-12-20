@@ -3,7 +3,7 @@ name: brain
 description: "Use the persistent, project-scoped brain to recall prior learnings before working and to save durable, reusable knowledge after working, without inflating context."
 metadata:
   version: "0.1.0"
-  author: deep-agent-ginga
+  author: deep-agent-go
 ---
 
 # Brain Skill

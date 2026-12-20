@@ -1,4 +1,4 @@
-# deep-agent-ginga
+# deep-agent-go
 
 A reusable **deep-agent engine + Go SDK** for building staged, autonomous coding/engineering agents on top of [agno-golang](https://github.com/devalexandre/agno-golang).
 
@@ -9,7 +9,7 @@ It provides the generic machinery — a deep mode that takes a coding task from 
 ## Install
 
 ```sh
-go get github.com/devalexandre/deep-agent-ginga
+go get github.com/devalexandre/deep-agent-go
 ```
 
 ## SDK quick start
@@ -21,7 +21,7 @@ import (
 	"context"
 	"fmt"
 
-	deepagent "github.com/devalexandre/deep-agent-ginga"
+	deepagent "github.com/devalexandre/deep-agent-go"
 )
 
 func main() {
@@ -133,7 +133,7 @@ The lower-level `agent.DeepAgentConfig` exposes the same options plus per-role
 The lower-level `agent` package lets you inject per-role instructions and a display name, while keeping generic defaults when you don't:
 
 ```go
-import "github.com/devalexandre/deep-agent-ginga/agent"
+import "github.com/devalexandre/deep-agent-go/agent"
 
 a, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
 	Model: "openai:gpt-4o",

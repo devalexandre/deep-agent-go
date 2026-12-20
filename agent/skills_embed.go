@@ -29,7 +29,7 @@ func materializeEmbeddedSkills() string {
 	if err != nil {
 		return ""
 	}
-	dest := filepath.Join(base, "deep-agent-ginga", "skills-"+hash)
+	dest := filepath.Join(base, "deep-agent-go", "skills-"+hash)
 	if _, err := os.Stat(dest); err == nil {
 		return dest // already materialized for this content
 	}

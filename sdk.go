@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/devalexandre/deep-agent-ginga/agent"
-	"github.com/devalexandre/deep-agent-ginga/guard"
+	"github.com/devalexandre/deep-agent-go/agent"
+	"github.com/devalexandre/deep-agent-go/guard"
 )
 
 // DeepAgentConfig configures Ginga when used as a Go SDK.

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devalexandre/deep-agent-ginga/internal/workspaceindex"
+	"github.com/devalexandre/deep-agent-go/internal/workspaceindex"
 )
 
 const (

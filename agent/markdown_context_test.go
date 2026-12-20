@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -77,10 +78,19 @@ func TestWorkspaceKnowledgeWithDetailsCachesLocalSignalsByFingerprint(t *testing
 		localSignalCommandRunner = originalRunner
 	}()
 
+	// The signal commands run in goroutines, so the count is locked.
+	var mu sync.Mutex
 	calls := map[string]int{}
+	callCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(calls)
+	}
 	localSignalCommandRunner = func(workspace, command string, args []string, timeout time.Duration) (string, error) {
 		key := command + " " + strings.Join(args, " ")
+		mu.Lock()
 		calls[key]++
+		mu.Unlock()
 		switch command {
 		case "rg":
 			return "go.mod\ncmd/main.go\n", nil
@@ -107,7 +117,7 @@ func TestWorkspaceKnowledgeWithDetailsCachesLocalSignalsByFingerprint(t *testing
 		t.Fatalf("expected first run to have no local-signal cache hit, got %+v", details.LocalSignals)
 	}
 
-	firstCallCount := len(calls)
+	firstCallCount := callCount()
 	if firstCallCount == 0 {
 		t.Fatal("expected local signal commands to run on first knowledge build")
 	}
@@ -119,8 +129,8 @@ func TestWorkspaceKnowledgeWithDetailsCachesLocalSignalsByFingerprint(t *testing
 	if detailsCached.LocalSignals.CacheMisses != 0 {
 		t.Fatalf("expected second run to avoid local-signal cache miss, got %+v", detailsCached.LocalSignals)
 	}
-	if len(calls) != firstCallCount {
-		t.Fatalf("expected no extra local signal command calls after cache hit, before=%d after=%d", firstCallCount, len(calls))
+	if after := callCount(); after != firstCallCount {
+		t.Fatalf("expected no extra local signal command calls after cache hit, before=%d after=%d", firstCallCount, after)
 	}
 }
 

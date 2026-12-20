@@ -42,18 +42,18 @@ var skippedDirs = map[string]bool{
 }
 
 type CodeReadParams struct {
-	Path   string `json:"path" description:"File path, relative to the workspace or absolute" required:"true"`
+	Path   string `json:"path" description:"File path, relative to the workspace (absolute paths must be inside it)" required:"true"`
 	Offset int    `json:"offset,omitempty" description:"1-based line to start from. Default: 1"`
 	Limit  int    `json:"limit,omitempty" description:"Maximum number of lines to return. Default: 2000"`
 }
 
 type CodeWriteParams struct {
-	Path    string `json:"path" description:"File path, relative to the workspace or absolute" required:"true"`
+	Path    string `json:"path" description:"File path, relative to the workspace (absolute paths must be inside it)" required:"true"`
 	Content string `json:"content" description:"The complete file content" required:"true"`
 }
 
 type CodeEditParams struct {
-	Path       string `json:"path" description:"File path, relative to the workspace or absolute" required:"true"`
+	Path       string `json:"path" description:"File path, relative to the workspace (absolute paths must be inside it)" required:"true"`
 	OldString  string `json:"old_string" description:"Exact text to replace, copied from the file without the line-number prefix. Include enough surrounding lines to make it unique" required:"true"`
 	NewString  string `json:"new_string" description:"Text that replaces old_string" required:"true"`
 	ReplaceAll bool   `json:"replace_all,omitempty" description:"Replace every occurrence instead of requiring exactly one. Default: false"`
@@ -92,20 +92,10 @@ func NewCodeTool(workspace string) *CodeTool {
 	return t
 }
 
-func (t *CodeTool) resolve(path string) string {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return t.workspace
-	}
-	if strings.HasPrefix(path, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			path = filepath.Join(home, path[2:])
-		}
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(t.workspace, path)
-	}
-	return filepath.Clean(path)
+// resolve turns a path from the model into a path inside the workspace, or
+// an error when it points outside.
+func (t *CodeTool) resolve(path string) (string, error) {
+	return inWorkspace(t.workspace, path)
 }
 
 // display shows a path relative to the workspace when it is inside it.
@@ -117,7 +107,10 @@ func (t *CodeTool) display(path string) string {
 }
 
 func (t *CodeTool) ReadFile(params CodeReadParams) (interface{}, error) {
-	path := t.resolve(params.Path)
+	path, err := t.resolve(params.Path)
+	if err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", t.display(path), err)
@@ -161,7 +154,10 @@ func (t *CodeTool) ReadFile(params CodeReadParams) (interface{}, error) {
 }
 
 func (t *CodeTool) WriteFile(params CodeWriteParams) (interface{}, error) {
-	path := t.resolve(params.Path)
+	path, err := t.resolve(params.Path)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create directory for %s: %w", t.display(path), err)
 	}
@@ -181,7 +177,10 @@ func (t *CodeTool) WriteFile(params CodeWriteParams) (interface{}, error) {
 }
 
 func (t *CodeTool) EditFile(params CodeEditParams) (interface{}, error) {
-	path := t.resolve(params.Path)
+	path, err := t.resolve(params.Path)
+	if err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", t.display(path), err)
@@ -233,7 +232,10 @@ func (t *CodeTool) EditFile(params CodeEditParams) (interface{}, error) {
 }
 
 func (t *CodeTool) Grep(params CodeGrepParams) (interface{}, error) {
-	root := t.resolve(params.Path)
+	root, err := t.resolve(params.Path)
+	if err != nil {
+		return nil, err
+	}
 	if rg, err := exec.LookPath("rg"); err == nil {
 		return t.grepWithRipgrep(rg, root, params)
 	}
@@ -337,11 +339,14 @@ func grepAnswer(results []string, truncated bool) string {
 }
 
 func (t *CodeTool) Glob(params CodeGlobParams) (interface{}, error) {
-	root := t.resolve(params.Path)
+	root, err := t.resolve(params.Path)
+	if err != nil {
+		return nil, err
+	}
 	re := globRegexp(params.Pattern)
 	var results []string
 	truncated := false
-	err := walkFiles(root, func(path string) bool {
+	err = walkFiles(root, func(path string) bool {
 		if re.MatchString(t.relTo(root, path)) {
 			if len(results) >= maxGlobResults {
 				truncated = true
@@ -366,7 +371,10 @@ func (t *CodeTool) Glob(params CodeGlobParams) (interface{}, error) {
 }
 
 func (t *CodeTool) ListDirectory(params CodeListParams) (interface{}, error) {
-	dir := t.resolve(params.Path)
+	dir, err := t.resolve(params.Path)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", t.display(dir), err)

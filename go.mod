@@ -2,8 +2,10 @@ module github.com/devalexandre/deep-agent-go
 
 go 1.26.0
 
+retract v0.3.1 // Tagged without the fixes it announces. Use v0.3.2.
+
 require (
-	github.com/devalexandre/agno-golang v0.4.0
+	github.com/devalexandre/agno-golang v0.4.1
 	gopkg.in/yaml.v3 v3.0.1
 )
 

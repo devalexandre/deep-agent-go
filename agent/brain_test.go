@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -198,7 +199,7 @@ func TestBrainWiringInDeepAgent(t *testing.T) {
 	if !hasBrainTool {
 		t.Fatalf("Brain tool not added to toolset")
 	}
-	if wf := deep.buildDeepWorkflow(); wf == nil {
+	if wf := deep.buildDeepWorkflow(context.Background()); wf == nil {
 		t.Fatal("deep workflow build returned nil with brain enabled")
 	}
 }

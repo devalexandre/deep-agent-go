@@ -230,7 +230,7 @@ func NewDeepAgentWithConfig(config DeepAgentConfig) (*DeepAgent, error) {
 	if !config.DisableShell {
 		shell := tools.NewShellTool()
 		shell.Toolkit.IncludeTools("Execute")
-		toolset = append(toolset, dataGate.Wrap(shell))
+		toolset = append(toolset, dataGate.Wrap(inWorkspaceShell(shell, workspace)))
 	}
 	skillsLoader, err := newSkillsLoader(config)
 	if err != nil {
@@ -597,7 +597,7 @@ func (c *DeepAgent) ChatWithActivity(ctx context.Context, message string, activi
 	c.setActivity(activity)
 	defer c.setActivity(nil)
 
-	resp, err := c.agent.Run(message)
+	resp, err := runWithContext(ctx, c.agent, message)
 	if err != nil {
 		return "", err
 	}
@@ -654,7 +654,7 @@ func (c *DeepAgent) DeepWorkWithActivity(ctx context.Context, task string, progr
 		return answer, err
 	}
 
-	workflow := c.buildDeepWorkflow()
+	workflow := c.buildDeepWorkflow(ctx)
 	if progress != nil {
 		workflow.OnEvent(v2.StepStartedEvent, func(event *v2.WorkflowRunResponseEvent) {
 			if event.Metadata == nil {
@@ -725,7 +725,7 @@ func (c *DeepAgent) finalizeDeepStatus(duration time.Duration) {
 	})
 }
 
-func (c *DeepAgent) buildDeepWorkflow() *v2.Workflow {
+func (c *DeepAgent) buildDeepWorkflow(ctx context.Context) *v2.Workflow {
 	builder := flow.New("Deep Flow").
 		Description("A staged coding workflow for large engineering tasks")
 	// When the brain is enabled, recall relevant prior knowledge before anything
@@ -735,14 +735,14 @@ func (c *DeepAgent) buildDeepWorkflow() *v2.Workflow {
 	}
 	builder = builder.
 		Step("intake", c.intakeStep()).
-		Step("explore", c.agentStep(c.explorer, "explore")).
-		Step("plan", c.agentStep(c.planner, "plan")).
-		Step("implement", c.agentStep(c.implementer, "implement")).
-		Step("verify", c.agentStep(c.verifier, "verify")).
-		Step("final-report", c.agentStep(c.reporter, "final-report"))
+		Step("explore", c.agentStep(ctx, c.explorer, "explore")).
+		Step("plan", c.agentStep(ctx, c.planner, "plan")).
+		Step("implement", c.agentStep(ctx, c.implementer, "implement")).
+		Step("verify", c.agentStep(ctx, c.verifier, "verify")).
+		Step("final-report", c.agentStep(ctx, c.reporter, "final-report"))
 	// And update the brain last, persisting only durable, reusable learnings.
 	if c.brainStore != nil && c.curator != nil {
-		builder = builder.Step("brain-update", c.agentStep(c.curator, "brain-update"))
+		builder = builder.Step("brain-update", c.agentStep(ctx, c.curator, "brain-update"))
 	}
 	return builder.Build()
 }
@@ -828,11 +828,11 @@ STATE PACKET FIELDS
 	}
 }
 
-func (c *DeepAgent) agentStep(a *agnoagent.Agent, phase string) v2.ExecutorFunc {
+func (c *DeepAgent) agentStep(ctx context.Context, a *agnoagent.Agent, phase string) v2.ExecutorFunc {
 	return func(input *v2.StepInput) (*v2.StepOutput, error) {
 		startedAt := time.Now()
 		prompt := c.phasePrompt(phase, input)
-		resp, err := a.Run(prompt)
+		resp, err := runWithContext(ctx, a, prompt)
 		if err != nil {
 			return nil, err
 		}

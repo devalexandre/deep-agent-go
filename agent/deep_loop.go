@@ -51,7 +51,7 @@ func (c *DeepAgent) runDeepLoop(ctx context.Context, task string, progress func(
 	}
 
 	startedAt := time.Now()
-	resp, err := c.lead.Run(prompt)
+	resp, err := runWithContext(ctx, c.lead, prompt)
 	if err != nil {
 		return "", err
 	}
@@ -63,7 +63,7 @@ func (c *DeepAgent) runDeepLoop(ctx context.Context, task string, progress func(
 			progress("brain-update")
 		}
 		curatorStartedAt := time.Now()
-		_, curatorErr := c.curator.Run(fmt.Sprintf("Task:\n%s\n\nWhat the agent reported:\n%s\n\nPlan:\n%s", task, answer, FormatPlan(c.plan.Steps())))
+		_, curatorErr := runWithContext(ctx, c.curator, fmt.Sprintf("Task:\n%s\n\nWhat the agent reported:\n%s\n\nPlan:\n%s", task, answer, FormatPlan(c.plan.Steps())))
 		c.recordDeepPhaseDuration("brain-update", time.Since(curatorStartedAt))
 		if curatorErr != nil {
 			c.emitActivity(AgentActivity{Type: "warning", Summary: "brain update failed", Error: curatorErr.Error()})

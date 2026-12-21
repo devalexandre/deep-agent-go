@@ -1,0 +1,102 @@
+---
+title: Your tools and MCP
+sidebarTitle: Your tools and MCP
+description: Give the agent Agno Go tools of your own and the tools and skills of MCP servers.
+---
+
+```go main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/devalexandre/agno-golang/agno/tools/toolkit"
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+type ticketParams struct {
+	ID string `json:"id" description:"ticket ID, such as BUG-12" required:"true"`
+}
+
+func main() {
+	tickets := toolkit.NewToolkit()
+	tickets.Name = "Tickets"
+	tickets.Description = "Reads bug tickets"
+	tickets.Register("Get", "Returns a ticket", &tickets, func(p ticketParams) (string, error) {
+		return p.ID + ": login fails when the password has a space", nil
+	}, ticketParams{})
+
+	ag, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Model:       "gemini:gemini-2.5-pro",
+		Workspace:   ".",
+		EnableShell: true,
+		Tools:       []toolkit.Tool{&tickets},
+		MCPServers: []deepagent.MCPServer{
+			{Name: "docs", URL: "http://localhost:7777/mcp", Skills: true},
+			{Name: "db", Command: "my-db-mcp", Args: []string{"--read-only"}},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer ag.Close()
+
+	out, err := ag.Run(context.Background(), "Fix BUG-12")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+Every agent gets these tools next to the built-in code, shell and plan tools: the deep agent, the phased roles and the chat agent.
+
+## Your Agno Go tools
+
+`Tools` takes any `toolkit.Tool`: a toolkit you register yourself, or a ready one from [Agno Go](https://devalexandre.github.io/agno-golang-docs/tools/overview).
+
+| Rule | Detail |
+|------|--------|
+| Names | Each tool needs its own name. A repeated name fails `NewDeepAgent`, because providers such as Anthropic reject it |
+| Database guard | Every call goes through the [database guard](/tools#database-guard), like the shell |
+| Workspace | Your tools run as you wrote them. Keep them inside the workspace yourself |
+
+## MCP servers
+
+`MCPServers` connects each server when the agent is created and lists its tools. A server is either a command or a URL.
+
+| Field | Purpose |
+|-------|---------|
+| `Name` | Required. Names the server's tools and skills, so give each server its own |
+| `Command`, `Args` | A local server over stdin and stdout. It starts when the agent is created |
+| `Env` | Added to the environment the command inherits |
+| `Dir` | Where the command runs. Empty means the workspace |
+| `URL` | A server over streamable HTTP, used instead of `Command` |
+| `Timeout` | Time to connect and list the tools. Zero means 30 seconds |
+| `Skills` | Loads the skills the server publishes. See below |
+
+A server that does not connect fails `NewDeepAgent` with `MCP server <name>: ...`, and the servers already connected are closed.
+
+Call `Close` when you are done with the agent: it closes the sessions and stops the commands. `RunDeepAgent` and `RunDeepAgentContext` close for you.
+
+## Skills from MCP servers
+
+With `Skills: true`, the agent loads the skills the server publishes through the MCP Skills extension and turns them on for every agent, named `<Name>:<skill>`. A server named `docs` that publishes `release-notes` gives the skill `docs:release-notes`.
+
+| Detail | Behavior |
+|--------|----------|
+| Loading | The list is fetched when the agent is created. Each file is read when the model asks for it, and checked against the digest in the list |
+| Scripts | They can be read and cannot be run |
+| Trust | A skill becomes instructions for the model. Turn `Skills` on only for servers you trust |
+
+An Agno Go AgentOS serves its agents, tools and skills over MCP. See [MCP server](https://devalexandre.github.io/agno-golang-docs/agent-os/mcp/mcp).
+
+## Next steps
+
+| Task | Guide |
+|------|-------|
+| Review database writes | [Database guard](/tools#database-guard) |
+| Add skills from a folder or URL | [Skills](/skills) |
+| Every config field | [Configuration](/configuration) |

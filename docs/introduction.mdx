@@ -12,6 +12,7 @@ It ships the generic machinery and leaves the persona and the prompts to you:
 - An **interactive chat agent** with [session history](/chat-and-sessions) stored in SQLite.
 - **[Model selection](/models)** across 22 provider names (some are aliases) with one string, such as `openai:gpt-4o` or `ollama:qwen3:8b`.
 - A small **[toolset](/tools)** for code: windowed reads, exact-text edits, grep and glob, an optional shell, and a guard that blocks database writes unless the user confirms them.
+- **[Your tools and MCP servers](/tools-and-mcp)**: Agno Go tools of your own, and the tools and skills of MCP servers over stdio or HTTP.
 - **[Workspace knowledge](/workspace-index)** built at startup: a cached file index, local signals and the repository's markdown.
 - **[Context compaction](/context)** between phases and an output token limit picked per model.
 - An optional, persistent **[brain](/brain)** that keeps durable project knowledge across runs.

@@ -55,6 +55,10 @@ func main() {
 
 Loading a skill makes it available; naming it in `Skills` turns it on for the agents. In the example, `release-notes` stands for a skill in `~/my-skills` or in the archive.
 
+### Skills from an MCP server
+
+An MCP server can publish skills too. Set `Skills: true` on the server in `MCPServers`, and its skills are turned on for every agent as `<server>:<skill>`. See [Skills from MCP servers](/tools-and-mcp#skills-from-mcp-servers).
+
 ### Skills from a URL
 
 - A GitHub repository URL such as `https://github.com/owner/repo` downloads the `main` branch as a zip. `https://github.com/owner/repo/tree/<branch>` picks another branch.

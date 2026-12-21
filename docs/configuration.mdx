@@ -25,6 +25,8 @@ Package `github.com/devalexandre/deep-agent-go`.
 | `SkillsPath` | `string` | none | Local folder of extra skills. |
 | `SkillURLs` | `[]string` | none | Zip or GitHub URLs of extra skills. |
 | `Skills` | `[]string` | none | Skill names to turn on for every agent. |
+| `Tools` | `[]toolkit.Tool` | none | Agno Go tools of your own. See [Your tools and MCP](/tools-and-mcp). |
+| `MCPServers` | `[]deepagent.MCPServer` | none | MCP servers whose tools, and optionally skills, the agent uses. See [Your tools and MCP](/tools-and-mcp). |
 | `Brain` | `bool` | `false` | Turns on the persistent [brain](/brain). |
 | `BrainProject` | `string` | workspace directory name | Project that scopes the brain knowledge. |
 | `BrainDir` | `string` | `~/.agno/brain` | Brain root directory. |
@@ -72,7 +74,8 @@ func main() {
 | `NewDeepAgent(config) (*DeepAgent, error)` | Builds a reusable agent. |
 | `(*DeepAgent).Run(ctx, task, opts...) (string, error)` | Runs one deep task. |
 | `RunDeepAgent(task, config, opts...) (string, error)` | Builds an agent and runs one task with `context.Background()`. |
-| `RunDeepAgentContext(ctx, task, config, opts...) (string, error)` | The same, with your context. |
+| `RunDeepAgentContext(ctx, task, config, opts...) (string, error)` | The same, with your context. Both close the MCP servers when the task ends. |
+| `(*DeepAgent).Close() error` | Closes the MCP servers. Call it when you are done with an agent from `NewDeepAgent`. |
 | `WithUserID(id)`, `WithSessionID(id)` | Add `user_id` / `session_id` to an `SDK RUN CONTEXT` header in the task text. |
 
 ## Engine: `agent.DeepAgentConfig`
@@ -94,6 +97,8 @@ Package `github.com/devalexandre/deep-agent-go/agent`. It has the same options u
 | `SkillsPath` | `string` | none | `SkillsPath` |
 | `SkillURLs` | `[]string` | none | `SkillURLs` |
 | `AdditionalSkills` | `[]string` | none | `Skills` |
+| `Tools` | `[]toolkit.Tool` | none | `Tools` |
+| `MCPServers` | `[]agent.MCPServer` | none | `MCPServers` |
 | `SkillsCacheDir` | `string` | `~/.skills` | Cache folder for skills from URLs |
 | `Brain`, `BrainDir`, `BrainProject` | | | Same as the SDK |
 | `ConfirmDataChange` | `guard.Confirmer` | `nil` (block) | `ConfirmDataChange` |
@@ -118,6 +123,7 @@ The defaults differ: the shell is **on** and the tool budget is **32** in the `a
 | `SetDataChangeConfirmer(confirm)` | Installs or removes (`nil`) the database-write confirmer. |
 | `Status()` | Timings and counters. |
 | `Workspace()`, `ModelID()` | The resolved workspace and model label. |
+| `Close()` | Closes the MCP servers the agent connected to. |
 
 ## Files and environment
 

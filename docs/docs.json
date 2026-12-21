@@ -97,6 +97,7 @@
             "group": "Capabilities",
             "pages": [
               "tools",
+              "tools-and-mcp",
               "workspace-index",
               "context",
               "brain",

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/devalexandre/agno-golang/agno/tools/toolkit"
 	"github.com/devalexandre/deep-agent-go/agent"
 	"github.com/devalexandre/deep-agent-go/guard"
 )
@@ -22,6 +23,14 @@ type DeepAgentConfig struct {
 	SkillsPath          string
 	SkillURLs           []string
 	Skills              []string
+
+	// Tools are Agno Go tools the agent can call, next to the built-in code,
+	// shell and plan tools. Each needs its own name.
+	Tools []toolkit.Tool
+	// MCPServers are MCP servers whose tools, and with Skills set, whose
+	// skills, the agent can use. They are connected when the agent is
+	// created. Call Close on the agent when you are done with it.
+	MCPServers []MCPServer
 
 	// Brain enables the persistent, project-scoped knowledge base. The agent
 	// recalls relevant knowledge before working and saves durable learnings
@@ -48,6 +57,10 @@ type DeepAgentConfig struct {
 	// are always blocked. See the guard package.
 	ConfirmDataChange guard.Confirmer
 }
+
+// MCPServer is an MCP server the agent connects to: a local command over
+// stdio (Command, Args, Env, Dir) or a server over HTTP (URL).
+type MCPServer = agent.MCPServer
 
 // DeepAgent is a reusable SDK wrapper around the Ginga deep workflow.
 type DeepAgent struct {
@@ -104,6 +117,8 @@ func NewDeepAgent(config DeepAgentConfig) (*DeepAgent, error) {
 		DeepStrategy:      resolved.DeepStrategy,
 		MaxOutputTokens:   resolved.MaxOutputTokens,
 		ConfirmDataChange: resolved.ConfirmDataChange,
+		Tools:             resolved.Tools,
+		MCPServers:        resolved.MCPServers,
 	})
 	if err != nil {
 		return nil, err
@@ -123,7 +138,13 @@ func RunDeepAgentContext(ctx context.Context, task string, config DeepAgentConfi
 	if err != nil {
 		return "", err
 	}
+	defer deepAgent.Close()
 	return deepAgent.Run(ctx, task, opts...)
+}
+
+// Close shuts down the MCP servers of the agent.
+func (d *DeepAgent) Close() error {
+	return d.agent.Close()
 }
 
 // Run executes one deep coding task on a reusable SDK instance.

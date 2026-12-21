@@ -30,7 +30,7 @@ type multiSkillsLoader struct {
 	lastLoadDuration time.Duration
 }
 
-func newSkillsLoader(config DeepAgentConfig) (skill.SkillLoader, error) {
+func newSkillsLoader(config DeepAgentConfig, extra ...skill.SkillLoader) (skill.SkillLoader, error) {
 	var loaders []skill.SkillLoader
 
 	// Built-in embedded skills (validated). Empty when materialization failed.
@@ -54,6 +54,7 @@ func newSkillsLoader(config DeepAgentConfig) (skill.SkillLoader, error) {
 		loaders = append(loaders, skill.NewLocalSkills(path, skill.WithValidation(false)))
 	}
 
+	loaders = append(loaders, extra...)
 	return &multiSkillsLoader{loaders: loaders}, nil
 }
 

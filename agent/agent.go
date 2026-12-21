@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	agnomcp "github.com/devalexandre/agno-golang/agno/tools/mcp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +72,14 @@ type DeepAgentConfig struct {
 	AdditionalSkills []string
 	DisableShell     bool
 	ToolCallLimit    int
-	CompressResults  bool
+
+	// Tools are Agno Go tools the agents can call, next to the built-in
+	// code, shell and plan tools.
+	Tools []toolkit.Tool
+	// MCPServers are MCP servers whose tools the agents can call. They are
+	// connected when the agent is created; call Close when you are done.
+	MCPServers      []MCPServer
+	CompressResults bool
 
 	// DeepStrategy selects how deep mode works. "agent" (the default) runs
 	// one agent loop that plans with the Plan tool, explores, edits, verifies
@@ -162,6 +170,7 @@ type DeepAgent struct {
 	chatSessionID    string
 	model            models.AgnoModelInterface
 	toolset          []toolkit.Tool
+	mcpTools         []*agnomcp.MCPTool
 	skillsLoader     skill.SkillLoader
 	chatSkills       []string
 	chatName         string
@@ -232,7 +241,26 @@ func NewDeepAgentWithConfig(config DeepAgentConfig) (*DeepAgent, error) {
 		shell.Toolkit.IncludeTools("Execute")
 		toolset = append(toolset, dataGate.Wrap(inWorkspaceShell(shell, workspace)))
 	}
-	skillsLoader, err := newSkillsLoader(config)
+	mcpTools, err := connectMCP(config.MCPServers, workspace)
+	if err != nil {
+		return nil, err
+	}
+	// Until the agent is returned, an error closes the MCP servers.
+	built := false
+	defer func() {
+		if !built {
+			_ = closeMCP(mcpTools)
+		}
+	}()
+	toolset, err = externalTools(toolset, config.Tools, mcpTools, dataGate)
+	if err != nil {
+		return nil, err
+	}
+	serverSkills, serverSkillNames, err := mcpSkills(config.MCPServers, mcpTools)
+	if err != nil {
+		return nil, err
+	}
+	skillsLoader, err := newSkillsLoader(config, serverSkills...)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +268,7 @@ func NewDeepAgentWithConfig(config DeepAgentConfig) (*DeepAgent, error) {
 	if provider, ok := skillsLoader.(skillsLoaderStatsProvider); ok {
 		skillsStats = provider
 	}
-	configuredSkills := uniqueSkills(config.AdditionalSkills)
+	configuredSkills := uniqueSkills(append(append([]string(nil), config.AdditionalSkills...), serverSkillNames...))
 
 	// Brain: persistent, project-scoped knowledge shared across agents and runs.
 	// The tool is added to the shared toolset (so every agent can recall/remember)
@@ -277,6 +305,7 @@ func NewDeepAgentWithConfig(config DeepAgentConfig) (*DeepAgent, error) {
 		skillsStatsTracker: skillsStats,
 		model:              model,
 		toolset:            toolset,
+		mcpTools:           mcpTools,
 		skillsLoader:       skillsLoader,
 		chatSkills:         skillsWith(chatSkills, configuredSkills...),
 		chatName:           chatName,
@@ -371,6 +400,7 @@ func NewDeepAgentWithConfig(config DeepAgentConfig) (*DeepAgent, error) {
 		deep.status.SkillsLastLoadDuration = stats.LastLoadDuration
 	}
 
+	built = true
 	return deep, nil
 }
 
@@ -452,6 +482,14 @@ func (c *DeepAgent) ResetChatSession(newSessionID string) error {
 // ChatSessionID returns the current chat session identifier.
 func (c *DeepAgent) ChatSessionID() string {
 	return c.chatSessionID
+}
+
+// Close shuts down the MCP servers the agent started or reached. The agent
+// cannot call their tools afterwards.
+func (c *DeepAgent) Close() error {
+	tools := c.mcpTools
+	c.mcpTools = nil
+	return closeMCP(tools)
 }
 
 func skillsWith(base []string, extra ...string) []string {

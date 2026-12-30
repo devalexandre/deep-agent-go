@@ -12,6 +12,8 @@ Package `github.com/devalexandre/deep-agent-go`.
 
 | Field | Type | Default | Purpose |
 |-------|------|---------|---------|
+| `Name` | `string` | `Deep Agent` | Name of the agent in a [team](/teams) and in [AgentOS](/agentos). |
+| `Role` | `string` | none | What the agent is for. Goes into its instructions; required in a team. |
 | `Model` | `string` | `gpt-4o` | Provider-prefixed model id, such as `openai:gpt-4o` or `ollama:llama3.1:8b`. See [Models](/models). |
 | `ModelBaseURL` | `string` | provider default | Overrides the provider base URL. Required for an unknown provider name. |
 | `APIKey` | `string` | `$GINGA_API_KEY` | Provider key. When both are empty, the provider's own variable is used. |
@@ -75,6 +77,8 @@ func main() {
 | `(*DeepAgent).Run(ctx, task, opts...) (string, error)` | Runs one deep task. |
 | `RunDeepAgent(task, config, opts...) (string, error)` | Builds an agent and runs one task with `context.Background()`. |
 | `RunDeepAgentContext(ctx, task, config, opts...) (string, error)` | The same, with your context. Both close the MCP servers when the task ends. |
+| `NewTeam(config) (*Team, error)` | Builds a [team](/teams) of deep agents. |
+| `(*DeepAgent).AgnoAgent()` | The deep agent as an Agno Go agent, used by [AgentOS](/agentos). |
 | `(*DeepAgent).Close() error` | Closes the MCP servers. Call it when you are done with an agent from `NewDeepAgent`. |
 | `WithUserID(id)`, `WithSessionID(id)` | Add `user_id` / `session_id` to an `SDK RUN CONTEXT` header in the task text. |
 
@@ -104,6 +108,7 @@ Package `github.com/devalexandre/deep-agent-go/agent`. It has the same options u
 | `ConfirmDataChange` | `guard.Confirmer` | `nil` (block) | `ConfirmDataChange` |
 | `SkipModelCheck` | `bool` | `false` | Skips the Ollama startup check, for tests and offline construction |
 | `Name` | `string` | `Deep Agent` | Display name of the chat agent and of the deep agent |
+| `Role` | `string` | none | `Role` |
 | `Prompts` | `agent.Prompts` | generic defaults | Per-role instruction builders. See [Customize the prompts](/deep-workflow#customize-the-prompts). |
 
 <Note>
@@ -121,6 +126,7 @@ The defaults differ: the shell is **on** and the tool budget is **32** in the `a
 | `Chat(ctx, message)`, `ChatWithActivity(ctx, message, activity)` | A chat turn with session history. |
 | `ChatSessionID()`, `ResetChatSession(id)` | The current session, and a fresh one. |
 | `SetDataChangeConfirmer(confirm)` | Installs or removes (`nil`) the database-write confirmer. |
+| `AgnoAgent()` | The deep agent as an Agno Go agent. |
 | `Status()` | Timings and counters. |
 | `Workspace()`, `ModelID()` | The resolved workspace and model label. |
 | `Close()` | Closes the MCP servers the agent connected to. |

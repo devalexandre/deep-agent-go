@@ -90,6 +90,8 @@
             "pages": [
               "deep-workflow",
               "chat-and-sessions",
+              "teams",
+              "agentos",
               "models"
             ]
           },

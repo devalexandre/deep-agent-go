@@ -1,0 +1,94 @@
+---
+title: AgentOS
+description: Optionally serve deep agents and teams over HTTP with the AgentOS of Agno Go.
+---
+
+The `agentos` package is optional. A program that does not import it does not link the HTTP server.
+
+```go main.go
+package main
+
+import (
+	"context"
+	"log"
+	"os/signal"
+	"syscall"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+	"github.com/devalexandre/deep-agent-go/agentos"
+)
+
+func main() {
+	coder, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Name:        "Coder",
+		Role:        "Writes and changes Go code, and runs the tests.",
+		Model:       "gemini:gemini-2.5-pro",
+		Workspace:   ".",
+		EnableShell: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer coder.Close()
+
+	server, err := agentos.New(agentos.Config{
+		Agents: []agentos.Agent{coder},
+		// Teams: []agentos.Team{team},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := server.ListenAndServe(ctx); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+Start it with a key, and call the agent:
+
+```sh
+export OS_SECURITY_KEY="$(openssl rand -hex 32)"
+go run .
+```
+
+```sh
+curl http://127.0.0.1:7777/agents/Coder/runs \
+  -H "Authorization: Bearer $OS_SECURITY_KEY" \
+  -F message="Explain the build pipeline" -F session_id=s1 -F stream=false
+```
+
+A team answers at `/teams/<name>/runs`. Without `stream=false` the answer comes as server-sent events.
+
+## Security
+
+Whoever can call the server can have the agents edit files and, with `EnableShell`, run commands.
+
+- `SecurityKey`, or the `OS_SECURITY_KEY` variable, is required. `New` fails without one.
+- The server listens on `127.0.0.1`. Before you set `Host` to reach it from other machines, put it behind TLS.
+- Database writes are still blocked unless `ConfirmDataChange` allows them. It runs in the server process, and can be called by several runs at once.
+
+## `agentos.Config`
+
+| Field | Default | Purpose |
+|-------|---------|---------|
+| `Agents`, `Teams` | at least one | What is served. Names must be unique |
+| `ID`, `Name`, `Description` | `deep-agent-go` | How the AgentOS presents itself |
+| `Host`, `Port` | `127.0.0.1`, `7777` | Address of `ListenAndServe` |
+| `SecurityKey` | `$OS_SECURITY_KEY` | Bearer token the clients send |
+| `AllowedOrigins` | the Agno origins | More browser origins that may call the server |
+| `Configure` | none | Changes the Agno Go `AgentOSOptions`: a database, JWT, MCP, A2A |
+
+`Handler()` returns the `http.Handler`, to mount it on a server of your own, and `Serve(ctx, listener)` takes your own listener, such as one with TLS.
+
+## Sessions
+
+An agent remembers the last 4 runs of each `session_id`, kept in `~/.ginga-context/sessions.db`. Teams do not have session history. The list of sessions and runs the AgentOS API shows is kept in memory; set `DB` in `Configure` to keep it.
+
+## Limits
+
+- Agents use the `agent` [strategy](/deep-workflow). One with `phased` fails `New`.
+- Runs of an agent share its workspace, so two runs at the same time can edit the same files.
+- With the [brain](/brain) on, the agent has its index and tools, but the automatic recall and update around a deep run do not happen.

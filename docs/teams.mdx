@@ -1,0 +1,99 @@
+---
+title: Teams
+description: Put several deep agents to work on one task, with a leader.
+---
+
+```go main.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func main() {
+	coder, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Name:        "Coder",
+		Role:        "Writes and changes Go code, and runs the tests.",
+		Model:       "gemini:gemini-2.5-pro",
+		Workspace:   ".",
+		EnableShell: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	reviewer, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Name:      "Reviewer",
+		Role:      "Reviews changes for bugs and security problems. Never edits files.",
+		Model:     "openai:gpt-4o",
+		Workspace: ".",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	team, err := deepagent.NewTeam(deepagent.TeamConfig{
+		Name:    "Backend squad",
+		Members: []*deepagent.DeepAgent{coder, reviewer},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer team.Close() // closes the members too
+
+	out, err := team.Run(context.Background(), "Add a health endpoint and review it")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+Each member is a deep agent with its own model, tools, workspace and database guard. The team is an [Agno Go team](https://devalexandre.github.io/agno-golang-docs/), so a member needs a unique `Name` and a `Role`: the leader reads them to assign the work, and the role also goes into the member's instructions.
+
+<Warning>
+A role guides the model; it does not take tools away. A member that must not run commands needs `EnableShell: false`. The file editing tools are always there.
+</Warning>
+
+## Modes
+
+| Mode | How it works |
+|------|--------------|
+| `TeamCoordinate` (default) | The leader splits the task among the members, in stages. A later stage receives the results of the earlier ones. The leader writes the answer |
+| `TeamRoute` | The leader picks one member, and its answer is the answer |
+| `TeamCollaborate` | Every member gets the whole task, and the leader writes one answer from theirs |
+
+## `TeamConfig`
+
+| Field | Default | Purpose |
+|-------|---------|---------|
+| `Name`, `Description` | `Deep Team` | What the team is |
+| `Instructions` | none | Guide the leader, not the members |
+| `Members` | required | The deep agents |
+| `Mode` | `TeamCoordinate` | See above |
+| `Model`, `ModelBaseURL`, `APIKey` | model of the first member | The leader's model |
+| `Parallel` | `false` | Runs at the same time the members whose tasks do not depend on each other |
+| `MaxConcurrency` | no cap | Members running at once with `Parallel` |
+| `MemberTimeout` | none | Time a member has for its task. The leader answers with what the others found |
+
+With `Parallel`, members in the same workspace can edit the same file at the same time. Use it for members that only read, or give each member its own workspace.
+
+## Follow a run
+
+| Method | What it does |
+|--------|--------------|
+| `Run(ctx, task)` | Returns the answer. Ending `ctx` stops the members |
+| `RunStream(ctx, task, fn)` | Also gives the answer to `fn` while it is written |
+| `RunWithActivity(ctx, task, fn)` | Also reports the tool calls and plan changes, with the member's name |
+| `AgnoTeam()` | The Agno Go team underneath |
+
+## Limits
+
+- Members use the `agent` [strategy](/deep-workflow). A member with `phased` fails `NewTeam`.
+- A member with the [brain](/brain) on has its index and tools, but the automatic recall and update around a deep run do not happen in a team.
+- Each run starts fresh: a team has no session history.
+
+To serve a team over HTTP, see [AgentOS](/agentos).

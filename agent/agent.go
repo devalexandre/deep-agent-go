@@ -121,6 +121,10 @@ type DeepAgentConfig struct {
 	// Name is the display name of the interactive chat agent. Empty defaults to
 	// "Deep Agent".
 	Name string
+	// Role says what this agent is for, such as "Reviews Go code for security
+	// problems. Never edits files." It goes into the instructions of the deep
+	// agent, and a team leader reads it to decide what to give each member.
+	Role string
 	// Prompts injects per-role instruction builders. Unset roles use generic
 	// defaults so the SDK is usable standalone.
 	Prompts Prompts
@@ -155,6 +159,7 @@ type DeepAgent struct {
 	curator     *agnoagent.Agent
 	// lead runs deep mode with the "agent" strategy; plan is its plan.
 	lead       *agnoagent.Agent
+	leadSkills []string
 	plan       *PlanTool
 	workspace  string
 	modelID    string
@@ -355,8 +360,8 @@ func NewDeepAgentWithConfig(config DeepAgentConfig) (*DeepAgent, error) {
 
 	// The plan tool belongs to the deep agent; the chat agent works without it.
 	deep.plan = NewPlanTool(deep.onPlanChange)
-	leadTools := append(append([]toolkit.Tool(nil), toolset...), deep.plan)
-	lead, err := deep.newRoleAgent(model, leadTools, skillsLoader, chatName, "Coding agent that takes a task from start to finish", pickBuilder(config.Prompts.Deep, deepAgentInstructions)(workspace, knowledge), skillsWith(implementerSkills, configuredSkills...), deepToolCallLimit(config.ToolCallLimit))
+	deep.leadSkills = skillsWith(implementerSkills, configuredSkills...)
+	lead, err := deep.buildLeadAgent(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -414,6 +419,7 @@ func (c *DeepAgent) newRoleAgentWithSession(model models.AgnoModelInterface, too
 	a, err := agnoagent.NewAgent(agnoagent.AgentConfig{
 		Model:              model,
 		Name:               name,
+		Role:               c.config.Role,
 		Description:        description,
 		Instructions:       instructions,
 		Tools:              tools,

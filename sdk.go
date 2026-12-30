@@ -13,6 +13,13 @@ import (
 
 // DeepAgentConfig configures Ginga when used as a Go SDK.
 type DeepAgentConfig struct {
+	// Name and Role identify the agent in a team and in AgentOS. Role says
+	// what the agent is for: it goes into its instructions, and a team leader
+	// reads it to decide what to give each member. Both are optional outside
+	// a team.
+	Name string
+	Role string
+
 	APIKey              string
 	Workspace           string
 	Model               string
@@ -98,6 +105,8 @@ func NewDeepAgent(config DeepAgentConfig) (*DeepAgent, error) {
 	}
 
 	deepAgent, err := agent.NewDeepAgentWithConfig(agent.DeepAgentConfig{
+		Name:             resolved.Name,
+		Role:             resolved.Role,
 		APIKey:           resolved.APIKey,
 		ModelID:          normalizeModel(resolved.Model),
 		ModelBaseURL:     resolved.ModelBaseURL,

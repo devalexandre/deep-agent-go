@@ -105,12 +105,52 @@ For short conversational tasks, use the interactive chat agent instead:
 reply, _ := ag.Run(context.Background(), "what does the auth middleware do?")
 ```
 
+## Teams
+
+Several deep agents can work on one task, with a leader. Each member needs a
+`Name` and a `Role`:
+
+```go
+team, err := deepagent.NewTeam(deepagent.TeamConfig{
+	Name:    "Backend squad",
+	Mode:    deepagent.TeamCoordinate, // or TeamRoute, TeamCollaborate
+	Members: []*deepagent.DeepAgent{coder, reviewer},
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer team.Close()
+out, err := team.Run(ctx, "Add a health endpoint and review it")
+```
+
+See [docs/teams.mdx](docs/teams.mdx).
+
+## AgentOS (optional)
+
+The `agentos` package serves agents and teams over HTTP with the AgentOS of
+Agno Go. A program that does not import it does not link the server.
+
+```go
+server, err := agentos.New(agentos.Config{
+	Agents: []agentos.Agent{coder},
+	Teams:  []agentos.Team{team},
+	// SecurityKey is required; empty reads OS_SECURITY_KEY.
+})
+if err != nil {
+	log.Fatal(err)
+}
+err = server.ListenAndServe(ctx) // 127.0.0.1:7777
+```
+
+See [docs/agentos.mdx](docs/agentos.mdx).
+
 ## Configuration
 
 `DeepAgentConfig` (SDK) — the most relevant fields:
 
 | Field | Default | Purpose |
 |-------|---------|---------|
+| `Name` / `Role` | `Deep Agent` / — | Who the agent is and what it is for; a team needs both |
 | `Model` | `gpt-4o` | Provider-prefixed model id, e.g. `openai:gpt-4o`, `ollama:llama3.1:8b` |
 | `ModelBaseURL` | — | Override the provider base URL |
 | `APIKey` | `$GINGA_API_KEY` | Provider key (also reads provider-specific env vars) |

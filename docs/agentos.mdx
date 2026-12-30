@@ -33,7 +33,6 @@ func main() {
 
 	server, err := agentos.New(agentos.Config{
 		Agents: []agentos.Agent{coder},
-		// Teams: []agentos.Team{team},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -60,7 +59,75 @@ curl http://127.0.0.1:7777/agents/Coder/runs \
   -F message="Explain the build pipeline" -F session_id=s1 -F stream=false
 ```
 
-A team answers at `/teams/<name>/runs`. Without `stream=false` the answer comes as server-sent events.
+Without `stream=false` the answer comes as server-sent events. Repeat the `session_id` to continue the conversation.
+
+## Example: serve a team
+
+A [team](/teams) goes in `Agents` like any agent, and has sessions too. Its members are only served on their own when they are in `Agents` as well.
+
+```go main.go
+package main
+
+import (
+	"context"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+	"github.com/devalexandre/deep-agent-go/agentos"
+)
+
+func newAgent(name, role string) *deepagent.DeepAgent {
+	a, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Name:      name,
+		Role:      role,
+		Model:     "gemini:gemini-2.5-pro",
+		Workspace: ".",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	return a
+}
+
+func main() {
+	team, err := deepagent.NewTeam(deepagent.TeamConfig{
+		Name: "squad",
+		Members: []*deepagent.DeepAgent{
+			newAgent("Coder", "Writes and changes Go code."),
+			newAgent("Guide", "Explains how the code works. Never edits files."),
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer team.Close()
+
+	server, err := agentos.New(agentos.Config{Agents: []agentos.Agent{team}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Print(server.ListenAndServe(context.Background()))
+}
+```
+
+```sh
+curl -N http://127.0.0.1:7777/agents/squad/runs \
+  -H "Authorization: Bearer $OS_SECURITY_KEY" \
+  -F message="Where is the config loaded?" -F session_id=s1
+```
+
+## Example: serve over MCP too
+
+`Configure` reaches the options of the Agno Go AgentOS. This also starts an MCP server at `/mcp`, with the same key, whose `run_agent` tool runs what you serve:
+
+```go
+server, err := agentos.New(agentos.Config{
+	Agents: []agentos.Agent{coder},
+	Configure: func(o *agnoos.AgentOSOptions) { // agnoos "github.com/devalexandre/agno-golang/agno/os"
+		o.EnableMCP = true
+	},
+})
+```
 
 ## Security
 
@@ -74,21 +141,22 @@ Whoever can call the server can have the agents edit files and, with `EnableShel
 
 | Field | Default | Purpose |
 |-------|---------|---------|
-| `Agents`, `Teams` | at least one | What is served. Names must be unique |
+| `Agents` | at least one | The deep agents and teams to serve. Names must be unique |
 | `ID`, `Name`, `Description` | `deep-agent-go` | How the AgentOS presents itself |
 | `Host`, `Port` | `127.0.0.1`, `7777` | Address of `ListenAndServe` |
 | `SecurityKey` | `$OS_SECURITY_KEY` | Bearer token the clients send |
 | `AllowedOrigins` | the Agno origins | More browser origins that may call the server |
-| `Configure` | none | Changes the Agno Go `AgentOSOptions`: a database, JWT, MCP, A2A |
+| `Configure` | none | Changes the Agno Go `AgentOSOptions`: JWT, MCP, A2A, your own `Database` |
 
 `Handler()` returns the `http.Handler`, to mount it on a server of your own, and `Serve(ctx, listener)` takes your own listener, such as one with TLS.
 
 ## Sessions
 
-An agent remembers the last 4 runs of each `session_id`, kept in `~/.ginga-context/sessions.db`. Teams do not have session history. The list of sessions and runs the AgentOS API shows is kept in memory; set `DB` in `Configure` to keep it.
+An agent remembers the last 4 runs of each `session_id` and a team the last 10, kept in `~/.ginga-context/sessions.db`. Use a different `session_id` for each agent or team. The list of sessions and runs the AgentOS API shows is kept in memory and is lost on restart. To keep it, implement the `Database` interface of `agno/os` and set it as `DB` in `Configure`.
 
 ## Limits
 
 - Agents use the `agent` [strategy](/deep-workflow). One with `phased` fails `New`.
 - Runs of an agent share its workspace, so two runs at the same time can edit the same files.
-- With the [brain](/brain) on, the agent has its index and tools, but the automatic recall and update around a deep run do not happen.
+- With the [brain](/brain) on, an agent has its index and tools, but the automatic recall and update around a deep run do not happen. In a team they do.
+- A chain that ends without approval answers with a text that starts with `NOT APPROVED`.

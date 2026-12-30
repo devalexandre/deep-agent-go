@@ -18,7 +18,6 @@ import (
 
 	agnoagent "github.com/devalexandre/agno-golang/agno/agent"
 	agnoos "github.com/devalexandre/agno-golang/agno/os"
-	agnoteam "github.com/devalexandre/agno-golang/agno/team"
 )
 
 const (
@@ -32,14 +31,10 @@ const (
 	shutdownTimeout = 5 * time.Second
 )
 
-// Agent is a deep agent, from the deepagent or the agent package.
+// Agent is what the server can serve: a deep agent or a team, from the
+// deepagent or the agent package.
 type Agent interface {
 	AgnoAgent() (*agnoagent.Agent, error)
-}
-
-// Team is a team of deep agents, from the deepagent or the agent package.
-type Team interface {
-	AgnoTeam() *agnoteam.Team
 }
 
 // Config configures the server.
@@ -49,10 +44,10 @@ type Config struct {
 	Name        string
 	Description string
 
-	// Agents and Teams are what is served. A member of a team is only served
-	// on its own when it is in Agents too. Names must be unique.
+	// Agents are the deep agents and teams to serve. A team is served as one
+	// agent, so it has sessions like the others; its members are only served
+	// on their own when they are here too. Names must be unique.
 	Agents []Agent
-	Teams  []Team
 
 	// Host and Port are the address of ListenAndServe. They default to
 	// DefaultHost and DefaultPort.
@@ -80,8 +75,8 @@ type Server struct {
 
 // New builds the server. It does not listen yet.
 func New(config Config) (*Server, error) {
-	if len(config.Agents)+len(config.Teams) == 0 {
-		return nil, errors.New("agentos: nothing to serve; set Agents or Teams")
+	if len(config.Agents) == 0 {
+		return nil, errors.New("agentos: nothing to serve; set Agents")
 	}
 
 	agents := make([]*agnoagent.Agent, 0, len(config.Agents))
@@ -100,19 +95,6 @@ func New(config Config) (*Server, error) {
 		names[served.GetName()] = true
 		agents = append(agents, served)
 	}
-	teams := make([]*agnoteam.Team, 0, len(config.Teams))
-	names = map[string]bool{}
-	for i, t := range config.Teams {
-		if t == nil {
-			return nil, fmt.Errorf("agentos: team %d is nil", i+1)
-		}
-		served := t.AgnoTeam()
-		if names[served.GetName()] {
-			return nil, fmt.Errorf("agentos: two teams are named %q; give each its own Name", served.GetName())
-		}
-		names[served.GetName()] = true
-		teams = append(teams, served)
-	}
 
 	id := orDefault(config.ID, "deep-agent-go")
 	name := orDefault(config.Name, id)
@@ -125,7 +107,6 @@ func New(config Config) (*Server, error) {
 		Name:        &name,
 		Description: &config.Description,
 		Agents:      agents,
-		Teams:       teams,
 		Settings: &agnoos.AgentOSSettings{
 			Host:               orDefault(config.Host, DefaultHost),
 			Port:               port,

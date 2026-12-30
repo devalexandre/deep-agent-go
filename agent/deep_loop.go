@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/devalexandre/agno-golang/agno/models"
 )
 
 const (
@@ -43,33 +45,52 @@ func (c *DeepAgent) runDeepLoop(ctx context.Context, task string, progress func(
 	}
 	c.plan.Reset()
 
-	prompt := task
-	if c.brainStore != nil {
-		if recalled := c.brainRecallText(task); recalled != "" {
-			prompt = recalled + "\n\nTASK\n" + task
-		}
-	}
-
 	startedAt := time.Now()
-	resp, err := runWithContext(ctx, c.lead, prompt)
+	answer, err := c.runLead(ctx, task, task)
 	if err != nil {
 		return "", err
 	}
 	c.recordDeepPhaseDuration("agent", time.Since(startedAt))
-	answer := strings.TrimSpace(resp.TextContent)
 
-	if c.brainStore != nil && c.curator != nil {
+	if c.curator != nil {
 		if progress != nil {
 			progress("brain-update")
 		}
-		curatorStartedAt := time.Now()
-		_, curatorErr := runWithContext(ctx, c.curator, fmt.Sprintf("Task:\n%s\n\nWhat the agent reported:\n%s\n\nPlan:\n%s", task, answer, FormatPlan(c.plan.Steps())))
-		c.recordDeepPhaseDuration("brain-update", time.Since(curatorStartedAt))
-		if curatorErr != nil {
-			c.emitActivity(AgentActivity{Type: "warning", Summary: "brain update failed", Error: curatorErr.Error()})
-		}
+		c.learn(ctx, fmt.Sprintf("Task:\n%s\n\nWhat the agent reported:\n%s\n\nPlan:\n%s", task, answer, FormatPlan(c.plan.Steps())))
 	}
 	return answer, nil
+}
+
+// runLead runs the single agent on prompt. With the brain on, what it knows
+// about task goes in front.
+func (c *DeepAgent) runLead(ctx context.Context, task, prompt string) (string, error) {
+	if c.brainStore != nil {
+		if recalled := c.brainRecallText(task); recalled != "" {
+			prompt = recalled + "\n\nTASK\n" + prompt
+		}
+	}
+	resp, err := runWithContext(ctx, c.lead, prompt)
+	if err != nil {
+		return "", err
+	}
+	if resp.Status == models.RunStatusPaused {
+		return "", fmt.Errorf("%s called a tool that waits for a person", c.chatName)
+	}
+	return strings.TrimSpace(resp.TextContent), nil
+}
+
+// learn has the curator save to the brain what is worth keeping from a run.
+// It does nothing with the brain off, and a failure is only a warning.
+func (c *DeepAgent) learn(ctx context.Context, report string) {
+	if c.curator == nil {
+		return
+	}
+	startedAt := time.Now()
+	_, err := runWithContext(ctx, c.curator, report)
+	c.recordDeepPhaseDuration("brain-update", time.Since(startedAt))
+	if err != nil {
+		c.emitActivity(AgentActivity{Type: "warning", Summary: "brain update failed", Error: err.Error()})
+	}
 }
 
 // onPlanChange shows the plan to whoever follows the run.

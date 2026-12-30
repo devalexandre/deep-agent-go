@@ -10,50 +10,65 @@ import (
 	"github.com/devalexandre/deep-agent-go/agent"
 )
 
-// Team is a group of deep agents with a leader. See NewTeam.
+// Team is a group of deep agents that work together and remember the
+// conversation. See NewTeam.
 type Team = agent.Team
+
+// TeamRun is one request to a team, for Team.RunWith.
+type TeamRun = agent.TeamRun
+
+// AgentActivity is what TeamRun.OnActivity receives.
+type AgentActivity = agent.AgentActivity
 
 // TeamMode is how the members of a team work together.
 type TeamMode = agent.TeamMode
 
 const (
-	// TeamCoordinate has the leader split the task among the members and
-	// write the answer from their results. It is the default.
-	TeamCoordinate = agent.TeamCoordinate
-	// TeamRoute has the leader pick one member, whose answer is the answer.
-	TeamRoute = agent.TeamRoute
-	// TeamCollaborate gives every member the whole task, and the leader
-	// writes one answer from theirs.
-	TeamCollaborate = agent.TeamCollaborate
+	// TeamDispatch has a leader that sends tasks to the members, several at
+	// the same time, until the request is done. It is the default.
+	TeamDispatch = agent.TeamDispatch
+	// TeamChain has the first member do the work and the others approve or
+	// reject it. A rejection sends it back to the first.
+	TeamChain = agent.TeamChain
 )
+
+// ErrNotApproved is returned by a chain whose work was still rejected in the
+// last round.
+var ErrNotApproved = agent.ErrNotApproved
 
 // TeamConfig configures a team of deep agents.
 type TeamConfig struct {
 	// Name is the name of the team. Empty defaults to "Deep Team".
 	Name        string
 	Description string
-	// Instructions guide the leader, not the members.
+	// Instructions apply to the whole team: the leader of a dispatch team, and
+	// every member of a chain.
 	Instructions []string
-	// Members are the agents of the team. Each needs its own Name and a Role.
+	// Members are the agents of the team, in order for a chain. Each needs its
+	// own Name and a Role.
 	Members []*DeepAgent
-	// Mode is how they work together. Empty means TeamCoordinate.
+	// Mode is how they work together. Empty means TeamDispatch.
 	Mode TeamMode
 
-	// Model is the model of the leader. Empty uses the model of the first
-	// member; APIKey and ModelBaseURL apply only when it is set.
+	// SessionID continues an earlier conversation with the team. Empty starts
+	// a new one. Runs of the same session see the ones before.
+	SessionID string
+
+	// Model is the model of the leader of a dispatch team. Empty uses the
+	// model of the first member; APIKey and ModelBaseURL apply only when it
+	// is set.
 	Model        string
 	ModelBaseURL string
 	APIKey       string
 
-	// Parallel runs at the same time the members whose tasks do not depend on
-	// each other. Members that share a workspace see each other's edits, so
-	// use it for members that only read, or give each its own workspace.
-	Parallel bool
-	// MaxConcurrency caps the members running at the same time with
-	// Parallel. Zero sets no cap.
+	// MaxConcurrency caps the tasks a dispatch team runs at the same time.
+	// Zero means 4; use 1 to run them one after the other.
 	MaxConcurrency int
-	// MemberTimeout is how long a member may work on its task, in the
-	// coordinate and collaborate modes. Zero sets no limit.
+	// MaxRounds is how many times a chain may do the work before it gives up
+	// with ErrNotApproved. Zero means 3.
+	MaxRounds int
+	// MemberTimeout is how long a member may work on one task. Zero sets no
+	// limit.
 	MemberTimeout time.Duration
 }
 
@@ -76,11 +91,12 @@ func NewTeam(config TeamConfig) (*Team, error) {
 		Instructions:   config.Instructions,
 		Members:        members,
 		Mode:           config.Mode,
+		SessionID:      config.SessionID,
 		ModelID:        normalizeModel(config.Model),
 		ModelBaseURL:   config.ModelBaseURL,
 		APIKey:         apiKey,
-		Parallel:       config.Parallel,
 		MaxConcurrency: config.MaxConcurrency,
+		MaxRounds:      config.MaxRounds,
 		MemberTimeout:  config.MemberTimeout,
 	})
 }

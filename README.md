@@ -107,23 +107,30 @@ reply, _ := ag.Run(context.Background(), "what does the auth middleware do?")
 
 ## Teams
 
-Several deep agents can work on one task, with a leader. Each member needs a
-`Name` and a `Role`:
+A team is a group of deep agents that you talk to as one, and that remembers
+the conversation. Each member needs a `Name` and a `Role`. There are two modes:
+
+- **`TeamDispatch`** (default): a leader sends tasks to the members, several at
+  the same time, until the request is done.
+- **`TeamChain`**: the first member does the work and the others approve or
+  reject it. A rejection sends it back to the first, with the reason.
 
 ```go
 team, err := deepagent.NewTeam(deepagent.TeamConfig{
-	Name:    "Backend squad",
-	Mode:    deepagent.TeamCoordinate, // or TeamRoute, TeamCollaborate
-	Members: []*deepagent.DeepAgent{coder, reviewer},
+	Name:    "Release squad",
+	Mode:    deepagent.TeamChain,
+	Members: []*deepagent.DeepAgent{writer, reviewer, approver},
 })
 if err != nil {
 	log.Fatal(err)
 }
 defer team.Close()
-out, err := team.Run(ctx, "Add a health endpoint and review it")
+out, err := team.Run(ctx, "Add a health endpoint")
+out, err = team.Run(ctx, "Now document it") // it remembers the first run
 ```
 
-See [docs/teams.mdx](docs/teams.mdx).
+A chain that is still rejected after `MaxRounds` returns `ErrNotApproved`. See
+[docs/teams.mdx](docs/teams.mdx).
 
 ## AgentOS (optional)
 
@@ -132,8 +139,7 @@ Agno Go. A program that does not import it does not link the server.
 
 ```go
 server, err := agentos.New(agentos.Config{
-	Agents: []agentos.Agent{coder},
-	Teams:  []agentos.Team{team},
+	Agents: []agentos.Agent{coder, team},
 	// SecurityKey is required; empty reads OS_SECURITY_KEY.
 })
 if err != nil {

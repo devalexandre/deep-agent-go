@@ -1,7 +1,18 @@
 ---
 title: Teams
-description: Put several deep agents to work on one task, with a leader.
+description: Several deep agents working together, in parallel or in a chain with approval, with memory of the conversation.
 ---
+
+A team is a group of deep agents that you talk to as one. There are two modes:
+
+| Mode | How it works | Use it for |
+|------|--------------|------------|
+| `TeamDispatch` (default) | A leader sends tasks to the members, several at the same time, reads the results and sends more until the request is done | Different tasks: exploring, several fixes, research |
+| `TeamChain` | The first member does the work, and each of the others approves or rejects it. A rejection sends it back to the first, with the reason | One task that has to be right: write, review, approve |
+
+Both remember the conversation, so you can ask for a follow-up.
+
+## Dispatch: different tasks at the same time
 
 ```go main.go
 package main
@@ -14,37 +25,42 @@ import (
 	deepagent "github.com/devalexandre/deep-agent-go"
 )
 
-func main() {
-	coder, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
-		Name:        "Coder",
-		Role:        "Writes and changes Go code, and runs the tests.",
+func newAgent(name, role string, shell bool) *deepagent.DeepAgent {
+	a, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Name:        name,
+		Role:        role,
 		Model:       "gemini:gemini-2.5-pro",
 		Workspace:   ".",
-		EnableShell: true,
+		EnableShell: shell,
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	reviewer, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
-		Name:      "Reviewer",
-		Role:      "Reviews changes for bugs and security problems. Never edits files.",
-		Model:     "openai:gpt-4o",
-		Workspace: ".",
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
+	return a
+}
 
+func main() {
+	ctx := context.Background()
 	team, err := deepagent.NewTeam(deepagent.TeamConfig{
-		Name:    "Backend squad",
-		Members: []*deepagent.DeepAgent{coder, reviewer},
+		Name: "Backend squad",
+		Members: []*deepagent.DeepAgent{
+			newAgent("Explorer", "Finds and explains code. Never edits files.", false),
+			newAgent("Coder", "Writes and changes Go code, and runs the tests.", true),
+		},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer team.Close() // closes the members too
 
-	out, err := team.Run(context.Background(), "Add a health endpoint and review it")
+	out, err := team.Run(ctx, "Explain how auth works and how the config is loaded")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+
+	// The team remembers what it answered.
+	out, err = team.Run(ctx, "Add a timeout option to that config")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -52,48 +68,139 @@ func main() {
 }
 ```
 
-Each member is a deep agent with its own model, tools, workspace and database guard. The team is an [Agno Go team](https://devalexandre.github.io/agno-golang-docs/), so a member needs a unique `Name` and a `Role`: the leader reads them to assign the work, and the role also goes into the member's instructions.
+The leader is a model with one tool, `Team_Dispatch`. It decides who does what, and can give the same member several tasks at once. Each member works like a deep agent of its own: its model, tools, workspace and database guard.
+
+A member sees only its task, so the leader writes the task complete. When a member fails, the leader reads the error and decides what to do.
+
+Members that edit the same files at the same time can overwrite each other. The leader is told not to do that; set `MaxConcurrency: 1` to be sure.
+
+## Chain: write, review, approve
+
+```go main.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func newAgent(name, role string, shell bool) *deepagent.DeepAgent {
+	a, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+		Name:        name,
+		Role:        role,
+		Model:       "gemini:gemini-2.5-pro",
+		Workspace:   ".",
+		EnableShell: shell,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	return a
+}
+
+func main() {
+	team, err := deepagent.NewTeam(deepagent.TeamConfig{
+		Name: "Release squad",
+		Mode: deepagent.TeamChain,
+		Members: []*deepagent.DeepAgent{ // in order
+			newAgent("Writer", "Writes Go code and its tests.", true),
+			newAgent("Reviewer", "Looks for bugs and missing tests. Never edits files.", true),
+			newAgent("Approver", "Decides whether the change does what was asked. Never edits files.", false),
+		},
+		MaxRounds: 3,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer team.Close()
+
+	out, err := team.Run(context.Background(), "Add a health endpoint")
+	if errors.Is(err, deepagent.ErrNotApproved) {
+		fmt.Println(out) // the last objection and the work so far
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}
+```
+
+1. The Writer does the work and reports it.
+2. The Reviewer checks the files and approves or rejects.
+3. The Approver does the same, and also reads the review.
+4. Any rejection goes back to the Writer with the reason, and the chain starts again.
+
+The loop is code, not a decision of the model. A review without a clear verdict is asked again once, and then counts as a rejection. After `MaxRounds`, `Run` returns the work so far with `ErrNotApproved`. The changes stay in the workspace.
 
 <Warning>
 A role guides the model; it does not take tools away. A member that must not run commands needs `EnableShell: false`. The file editing tools are always there.
 </Warning>
 
-## Modes
+## Sessions
 
-| Mode | How it works |
-|------|--------------|
-| `TeamCoordinate` (default) | The leader splits the task among the members, in stages. A later stage receives the results of the earlier ones. The leader writes the answer |
-| `TeamRoute` | The leader picks one member, and its answer is the answer |
-| `TeamCollaborate` | Every member gets the whole task, and the leader writes one answer from theirs |
+A team starts a session when it is created and sees its last 10 runs, kept in `~/.ginga-context/sessions.db`. Keep the ID to continue later, also in another process:
+
+```go
+id := team.SessionID()
+
+team, err := deepagent.NewTeam(deepagent.TeamConfig{
+	SessionID: id,
+	Members:   members,
+})
+```
+
+One team can also serve several conversations. Give each its own ID:
+
+```go
+out, err := team.RunWith(ctx, deepagent.TeamRun{
+	Task:      "Where is the config loaded?",
+	SessionID: "user-42",
+})
+```
+
+The history has your requests and the team's answers. For knowledge that outlives a session, turn on the [brain](/brain) of the members: each looks up what it knows before a task, and saves what it learned after it. A chain only saves after the approval, with what was rejected on the way.
+
+## Follow the work
+
+```go
+out, err := team.RunWith(ctx, deepagent.TeamRun{
+	Task: "Add a health endpoint",
+	OnActivity: func(member string, a deepagent.AgentActivity) {
+		switch a.Type {
+		case "member_start", "member_done", "tool_start", "approved":
+			fmt.Printf("%s: %s\n", member, a.Summary)
+		case "rejected":
+			fmt.Printf("%s rejected it:\n%s\n", member, a.Result)
+		}
+	},
+	OnText: func(chunk string) error {
+		fmt.Print(chunk) // the answer, while it is written
+		return nil
+	},
+})
+```
+
+Ending `ctx` stops the leader and the members.
 
 ## `TeamConfig`
 
 | Field | Default | Purpose |
 |-------|---------|---------|
 | `Name`, `Description` | `Deep Team` | What the team is |
-| `Instructions` | none | Guide the leader, not the members |
-| `Members` | required | The deep agents |
-| `Mode` | `TeamCoordinate` | See above |
-| `Model`, `ModelBaseURL`, `APIKey` | model of the first member | The leader's model |
-| `Parallel` | `false` | Runs at the same time the members whose tasks do not depend on each other |
-| `MaxConcurrency` | no cap | Members running at once with `Parallel` |
-| `MemberTimeout` | none | Time a member has for its task. The leader answers with what the others found |
+| `Members` | required | The deep agents, in order for a chain. Each needs a unique `Name` and a `Role` |
+| `Mode` | `TeamDispatch` | `TeamDispatch` or `TeamChain` |
+| `Instructions` | none | Rules for the team: the leader in dispatch, every member in a chain |
+| `SessionID` | a new session | The conversation to continue |
+| `Model`, `ModelBaseURL`, `APIKey` | model of the first member | The leader's model, in dispatch |
+| `MaxConcurrency` | `4` | Tasks running at the same time, in dispatch |
+| `MaxRounds` | `3` | Times the work may be done, in a chain |
+| `MemberTimeout` | none | Time a member has for one task |
 
-With `Parallel`, members in the same workspace can edit the same file at the same time. Use it for members that only read, or give each member its own workspace.
+Members use the `agent` [strategy](/deep-workflow). One with `phased` fails `NewTeam`.
 
-## Follow a run
-
-| Method | What it does |
-|--------|--------------|
-| `Run(ctx, task)` | Returns the answer. Ending `ctx` stops the members |
-| `RunStream(ctx, task, fn)` | Also gives the answer to `fn` while it is written |
-| `RunWithActivity(ctx, task, fn)` | Also reports the tool calls and plan changes, with the member's name |
-| `AgnoTeam()` | The Agno Go team underneath |
-
-## Limits
-
-- Members use the `agent` [strategy](/deep-workflow). A member with `phased` fails `NewTeam`.
-- A member with the [brain](/brain) on has its index and tools, but the automatic recall and update around a deep run do not happen in a team.
-- Each run starts fresh: a team has no session history.
-
-To serve a team over HTTP, see [AgentOS](/agentos).
+To talk to a team over HTTP, see [AgentOS](/agentos).

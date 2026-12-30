@@ -56,11 +56,11 @@ func TestServesAgentsAndTeams(t *testing.T) {
 		return modeltest.Reply{Text: "hello from the model"}
 	})
 	coder := deepAgent(t, model, "Coder")
-	team, err := deepagent.NewTeam(deepagent.TeamConfig{Name: "Squad", Mode: deepagent.TeamRoute, Members: []*deepagent.DeepAgent{coder}})
+	team, err := deepagent.NewTeam(deepagent.TeamConfig{Name: "Squad", Members: []*deepagent.DeepAgent{coder}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := New(Config{Agents: []Agent{coder}, Teams: []Team{team}, SecurityKey: key})
+	server, err := New(Config{Agents: []Agent{coder, team}, SecurityKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestServesAgentsAndTeams(t *testing.T) {
 	}
 
 	for _, stream := range []bool{false, true} {
-		for _, path := range []string{"/agents/Coder/runs", "/teams/Squad/runs"} {
+		for _, path := range []string{"/agents/Coder/runs", "/agents/Squad/runs"} {
 			code, out := post(t, srv.URL+path, key, map[string]any{"message": "hi", "stream": stream})
 			if code != http.StatusOK || !strings.Contains(out, "hello from the model") {
 				t.Fatalf("%s stream=%v: %d %s", path, stream, code, out)
@@ -91,26 +91,34 @@ func TestServesAgentsAndTeams(t *testing.T) {
 
 func TestSessionsAreRememberedAndSeparate(t *testing.T) {
 	model := modeltest.New(t, func(modeltest.Request) modeltest.Reply { return modeltest.Reply{Text: "ok"} })
-	server, err := New(Config{Agents: []Agent{deepAgent(t, model, "Coder")}, SecurityKey: key})
+	coder := deepAgent(t, model, "Coder")
+	team, err := deepagent.NewTeam(deepagent.TeamConfig{Name: "Squad", Members: []*deepagent.DeepAgent{coder}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(Config{Agents: []Agent{coder, team}, SecurityKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(server.Handler())
 	defer srv.Close()
-	for _, run := range [][2]string{{"s1", "my name is Ana"}, {"s1", "who am I"}, {"s2", "and me"}} {
-		if code, out := post(t, srv.URL+"/agents/Coder/runs", key, map[string]any{"message": run[1], "session_id": run[0], "stream": false}); code != http.StatusOK {
-			t.Fatalf("%d %s", code, out)
+	for _, name := range []string{"Coder", "Squad"} {
+		before := len(model.Requests())
+		for _, run := range [][2]string{{"1", "my name is Ana"}, {"1", "who am I"}, {"2", "and me"}} {
+			if code, out := post(t, srv.URL+"/agents/"+name+"/runs", key, map[string]any{"message": run[1], "session_id": name + run[0], "stream": false}); code != http.StatusOK {
+				t.Fatalf("%d %s", code, out)
+			}
 		}
-	}
-	asked := model.Requests()
-	if len(asked) != 3 {
-		t.Fatalf("model calls = %d", len(asked))
-	}
-	if !strings.Contains(asked[1].Conversation, "my name is Ana") {
-		t.Fatalf("the session was forgotten: %s", asked[1].Conversation)
-	}
-	if strings.Contains(asked[2].Conversation+asked[2].System, "my name is Ana") {
-		t.Fatal("one session sees another")
+		asked := model.Requests()[before:]
+		if len(asked) != 3 {
+			t.Fatalf("%s: model calls = %d", name, len(asked))
+		}
+		if !strings.Contains(asked[1].Conversation, "my name is Ana") {
+			t.Fatalf("%s forgot the session: %s", name, asked[1].Conversation)
+		}
+		if strings.Contains(asked[2].Conversation+asked[2].System, "my name is Ana") {
+			t.Fatalf("%s: one session sees another", name)
+		}
 	}
 }
 

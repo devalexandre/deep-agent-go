@@ -268,6 +268,91 @@ func main() {
     fmt.Println(out)
 }`,
   },
+  {
+    id: "team",
+    label: "Team",
+    language: "go",
+    code: `package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+
+    deepagent "github.com/devalexandre/deep-agent-go"
+)
+
+func newAgent(name, role string) *deepagent.DeepAgent {
+    a, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+        Name:      name,
+        Role:      role,
+        Model:     "openai:gpt-4o",
+        Workspace: ".",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    return a
+}
+
+func main() {
+    team, err := deepagent.NewTeam(deepagent.TeamConfig{
+        Name: "Release squad",
+        Mode: deepagent.TeamChain, // or TeamDispatch: different tasks in parallel
+        Members: []*deepagent.DeepAgent{
+            newAgent("Writer", "Writes Go code and its tests."),
+            newAgent("Reviewer", "Looks for bugs. Never edits files."),
+            newAgent("Approver", "Decides whether it does what was asked."),
+        },
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer team.Close()
+
+    // A rejection goes back to the Writer, with the reason.
+    out, err := team.Run(context.Background(), "Add a health endpoint")
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(out)
+}`,
+  },
+  {
+    id: "agentos",
+    label: "AgentOS",
+    language: "go",
+    code: `package main
+
+import (
+    "context"
+    "log"
+
+    deepagent "github.com/devalexandre/deep-agent-go"
+    "github.com/devalexandre/deep-agent-go/agentos"
+)
+
+func main() {
+    coder, err := deepagent.NewDeepAgent(deepagent.DeepAgentConfig{
+        Name:      "Coder",
+        Model:     "openai:gpt-4o",
+        Workspace: ".",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer coder.Close()
+
+    // Clients send the key in OS_SECURITY_KEY as a bearer token.
+    server, err := agentos.New(agentos.Config{
+        Agents: []agentos.Agent{coder},
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    log.Print(server.ListenAndServe(context.Background())) // 127.0.0.1:7777
+}`,
+  },
 ];
 
 export const HomeCard = ({ href, title, children }) => (
@@ -398,6 +483,8 @@ export const FooterLink = ({ href, children }) => (
           <ul className="space-y-3">
             <FooterLink href="/deep-workflow">Deep workflow</FooterLink>
             <FooterLink href="/chat-and-sessions">Chat and sessions</FooterLink>
+            <FooterLink href="/teams">Teams</FooterLink>
+            <FooterLink href="/agentos">AgentOS</FooterLink>
             <FooterLink href="/models">Models</FooterLink>
           </ul>
         </div>

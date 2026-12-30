@@ -27,8 +27,12 @@ import (
 type BrainStore struct {
 	root    string
 	project string
-	mu      sync.Mutex
+	mu      *sync.Mutex // shared by the stores of the same directory
 }
+
+// brainLocks holds one lock per project directory: the members of a team have
+// their own stores, and write to the same files.
+var brainLocks sync.Map
 
 // BrainSection is one subtopic entry within a topic — a single piece of
 // knowledge. Description is a one-line summary surfaced in the index so the agent
@@ -85,6 +89,12 @@ func NewBrainStore(root, project string) (*BrainStore, error) {
 	if err := os.MkdirAll(store.projectDir(), 0o755); err != nil {
 		return nil, fmt.Errorf("brain: cannot create project dir: %w", err)
 	}
+	key := store.projectDir()
+	if abs, err := filepath.Abs(key); err == nil {
+		key = abs
+	}
+	lock, _ := brainLocks.LoadOrStore(key, new(sync.Mutex))
+	store.mu = lock.(*sync.Mutex)
 	return store, nil
 }
 
